@@ -106,6 +106,14 @@ do $$ declare mid uuid; f uuid := '10000000-0000-0000-0000-000000000002'; begin
   raise exception 'ajuste_registra: aceitou motivo vazio';
 end $$;
 
+-- 11 ajuste_saida_meia_noite
+do $$ declare e uuid; sa uuid; f uuid := '10000000-0000-0000-0000-000000000003'; begin
+  e := ponto_ajustar(null, f, 'entrada', '2026-12-10 22:00-03', 'teste');
+  sa := ponto_ajustar(null, f, 'saida', '2026-12-10 23:00-03', 'teste');
+  perform ponto_ajustar(sa, f, 'saida', '2026-12-11 01:00-03', 'corrigiu saída');
+  if (select turno_dia from ponto_marcacoes where id = sa) <> '2026-12-10' then raise exception 'ajuste_saida_meia_noite: %', (select turno_dia from ponto_marcacoes where id = sa); end if;
+end $$;
+
 -- 10 anon_sem_tabelas
 reset test.uid;
 set role anon;
@@ -118,4 +126,4 @@ do $$ begin
   raise exception 'anon_sem_tabelas: anon leu tabela';
 end $$;
 reset role;
-\echo OK: 10 testes
+\echo OK: 11 testes

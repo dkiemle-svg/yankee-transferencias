@@ -104,13 +104,15 @@ create policy pc_read on ponto_config for select to authenticated using (has_pan
 revoke insert, update, delete on ponto_marcacoes, ponto_ajustes, ponto_config from authenticated;
 
 -- ---------- funções internas (sem acesso direto) ----------
-create or replace function ponto_turno_dia(p_func uuid, p_ts timestamptz) returns date
+drop function if exists ponto_turno_dia(uuid, timestamptz);
+-- p_ignorar: marcação sendo corrigida (não conta como a saída que fecha o turno)
+create or replace function ponto_turno_dia(p_func uuid, p_ts timestamptz, p_ignorar uuid default null) returns date
 language sql stable security definer set search_path = public as $$
   select coalesce(
     (select turno_dia from ponto_marcacoes
       where funcionario_id = p_func and tipo = 'entrada' and ts <= p_ts and ts > p_ts - interval '16 hours'
         and not exists (select 1 from ponto_marcacoes s where s.funcionario_id = p_func and s.tipo = 'saida'
-                          and s.ts > ponto_marcacoes.ts and s.ts < p_ts)
+                          and s.ts > ponto_marcacoes.ts and s.ts < p_ts and s.id is distinct from p_ignorar)
       order by ts desc limit 1),
     (p_ts at time zone 'America/Sao_Paulo')::date);
 $$;
@@ -208,7 +210,7 @@ declare antes ponto_marcacoes; novo ponto_marcacoes; dia date;
 begin
   perform ponto_exige_painel();
   if coalesce(trim(p_motivo), '') = '' then raise exception 'Informe o motivo da alteração.'; end if;
-  dia := case when p_tipo = 'entrada' then (p_ts at time zone 'America/Sao_Paulo')::date else ponto_turno_dia(p_func, p_ts) end;
+  dia := case when p_tipo = 'entrada' then (p_ts at time zone 'America/Sao_Paulo')::date else ponto_turno_dia(p_func, p_ts, p_id) end;
   if p_id is null then
     insert into ponto_marcacoes (funcionario_id, tipo, ts, turno_dia, origem, motivo, criado_por)
     values (p_func, p_tipo, p_ts, dia, 'manual', trim(p_motivo), auth.uid()) returning * into novo;
@@ -262,7 +264,7 @@ begin
 end $$;
 
 -- Permissões das funções: internas fechadas; página sem login só nas 3 públicas
-revoke execute on function ponto_turno_dia(uuid, timestamptz), ponto_estado(uuid), ponto_autentica(uuid, text) from public, anon, authenticated;
+revoke execute on function ponto_turno_dia(uuid, timestamptz, uuid), ponto_estado(uuid), ponto_autentica(uuid, text) from public, anon, authenticated;
 revoke execute on function ponto_ajustar(uuid, uuid, text, timestamptz, text), ponto_excluir(uuid, text), ponto_definir_pin(uuid, text),
   ponto_definir_local(float8, float8, int), ponto_com_pin(), ponto_exige_painel() from public, anon;
 grant execute on function ponto_ajustar(uuid, uuid, text, timestamptz, text), ponto_excluir(uuid, text), ponto_definir_pin(uuid, text),
