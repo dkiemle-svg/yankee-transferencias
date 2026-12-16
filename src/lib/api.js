@@ -291,6 +291,34 @@ function supabaseApi() {
       if (!insumo_codigo) ok(await sb.from('est_transf_map').delete().eq('product_name', product_name))
       else ok(await sb.from('est_transf_map').upsert({ product_name, insumo_codigo, fator }))
     },
+
+    // ----- Painel Ponto -----
+    async pontoLoad({ de, ate }) {
+      const marcacoes = []
+      for (let from = 0; ; from += 1000) {
+        const page = ok(await sb.from('ponto_marcacoes').select('*').gte('turno_dia', de).lte('turno_dia', ate).order('ts').range(from, from + 999))
+        marcacoes.push(...page); if (page.length < 1000) break
+      }
+      const [funcionarios, ajustes, comPin, config] = await Promise.all([
+        sb.from('ponto_funcionarios').select('*').order('ordem').order('nome').then(ok),
+        sb.from('ponto_ajustes').select('*').gte('em', `${de}T00:00:00-03:00`).order('em', { ascending: false }).then(ok),
+        sb.rpc('ponto_com_pin').then(ok),
+        sb.from('ponto_config').select('*').maybeSingle().then(ok),
+      ])
+      return { funcionarios, marcacoes, ajustes, comPin: new Set(comPin), config }
+    },
+    async pontoAjustar({ id = null, funcionario_id, tipo, ts, motivo }) { return ok(await sb.rpc('ponto_ajustar', { p_id: id, p_func: funcionario_id, p_tipo: tipo, p_ts: ts, p_motivo: motivo })) },
+    async pontoExcluir(id, motivo) { ok(await sb.rpc('ponto_excluir', { p_id: id, p_motivo: motivo })) },
+    async pontoSalvarFuncionario({ id, nome, ativo = true, ordem = 0 }) {
+      const row = { nome: nome.trim(), ativo, ordem }
+      ok(id ? await sb.from('ponto_funcionarios').update(row).eq('id', id) : await sb.from('ponto_funcionarios').insert(row))
+    },
+    async pontoExcluirFuncionario(id) {
+      const { error } = await sb.from('ponto_funcionarios').delete().eq('id', id)
+      if (error) throw new Error(/foreign key/i.test(error.message) ? 'Este funcionário já tem marcações. Desative em vez de excluir.' : error.message)
+    },
+    async pontoDefinirPin(funcionario_id, pin) { ok(await sb.rpc('ponto_definir_pin', { p_func: funcionario_id, p_pin: pin })) },
+    async pontoDefinirLocal(lat, lng, raio) { ok(await sb.rpc('ponto_definir_local', { p_lat: lat, p_lng: lng, p_raio: raio })) },
   }
 
   async function signPhotos(reports) {
@@ -364,9 +392,9 @@ function demoApi() {
       notes: t.notes, paid: t.paid, paid_at: null, created_by: 'demo-admin', created_at: new Date(Date.parse(t.date) + i).toISOString(),
     }))
     const profiles = [
-      { id: 'demo-daniel', email: 'danielkiemle@yankeeburger.com.br', name: 'Daniel Kiemle', role: 'admin', master: true, access: ['financeiro'], unit_id: null, prefs: {} },
+      { id: 'demo-daniel', email: 'danielkiemle@yankeeburger.com.br', name: 'Daniel Kiemle', role: 'admin', master: true, access: ['financeiro', 'ponto'], unit_id: null, prefs: {} },
       { id: 'demo-rebeca', email: 'rebeca@yankeeburger.com.br', name: 'Rebeca', role: 'nutri', access: ['nutricao'], unit_id: null, prefs: {} },
-      { id: 'demo-admin', email: 'raquel@yankeeburger.com.br', name: 'Raquel', role: 'admin', access: ['transferencias'], unit_id: null, prefs: {} },
+      { id: 'demo-admin', email: 'raquel@yankeeburger.com.br', name: 'Raquel', role: 'admin', access: ['transferencias', 'ponto'], unit_id: null, prefs: {} },
       { id: 'demo-zn', email: 'zn@yankeeburger.com.br', name: 'Equipe HubFood ZN', role: 'hub', unit_id: 'u-zn', prefs: {} },
       { id: 'demo-bv', email: 'bv@yankeeburger.com.br', name: 'Equipe HubFood BV', role: 'hub', unit_id: 'u-bv', prefs: {} },
     ]
@@ -545,7 +573,65 @@ function demoApi() {
     async estSaveFichaProducao(processado, linhas) { const e = loadEst(); e.fichasProd = [...e.fichasProd.filter((f) => f.processado_codigo !== processado), ...linhas.map((l) => ({ processado_codigo: processado, ...l }))]; saveEst() },
     async estSaveTransfMap(product_name, insumo_codigo, fator) { const e = loadEst(); e.transfMap = e.transfMap.filter((m) => m.product_name !== product_name); if (insumo_codigo) e.transfMap.push({ product_name, insumo_codigo, fator }); saveEst() },
     async saveProfile(p) { await load(); Object.assign(db.profiles.find((x) => x.id === p.id), { role: p.role, unit_id: p.unit_id || null, name: p.name }); save() },
+    // ----- Ponto (demonstração, só na memória) -----
+    async pontoLoad({ de, ate }) {
+      const pd = pontoDemo()
+      return { ...clone({ funcionarios: pd.funcionarios, ajustes: pd.ajustes, config: pd.config }), marcacoes: clone(pd.marcacoes.filter((m) => m.turno_dia >= de && m.turno_dia <= ate)), comPin: new Set(pd.comPin) }
+    },
+    async pontoAjustar({ id, funcionario_id, tipo, ts, motivo }) {
+      if (!String(motivo || '').trim()) throw new Error('Informe o motivo da alteração.')
+      const pd = pontoDemo(); const iso = new Date(ts).toISOString()
+      const dia = new Date(new Date(ts).getTime() - 3 * 3600e3).toISOString().slice(0, 10)
+      if (!id) { const m = { id: uid(), funcionario_id, tipo, ts: iso, turno_dia: dia, origem: 'manual', motivo }; pd.marcacoes.push(m); pd.ajustes.unshift({ id: uid(), marcacao_id: m.id, funcionario_id, acao: 'incluir', depois: { tipo, ts: iso }, motivo, em: new Date().toISOString() }); return m.id }
+      const m = pd.marcacoes.find((x) => x.id === id); const antes = { tipo: m.tipo, ts: m.ts }
+      Object.assign(m, { tipo, ts: iso, motivo, turno_dia: tipo === 'entrada' ? dia : m.turno_dia })
+      pd.ajustes.unshift({ id: uid(), marcacao_id: id, funcionario_id: m.funcionario_id, acao: 'alterar', antes, depois: { tipo, ts: iso }, motivo, em: new Date().toISOString() }); return id
+    },
+    async pontoExcluir(id, motivo) {
+      const pd = pontoDemo(); const m = pd.marcacoes.find((x) => x.id === id)
+      pd.marcacoes = pd.marcacoes.filter((x) => x.id !== id)
+      pd.ajustes.unshift({ id: uid(), marcacao_id: id, funcionario_id: m.funcionario_id, acao: 'excluir', antes: { tipo: m.tipo, ts: m.ts }, motivo, em: new Date().toISOString() })
+    },
+    async pontoSalvarFuncionario({ id, nome, ativo = true, ordem = 0 }) {
+      const pd = pontoDemo()
+      if (id) Object.assign(pd.funcionarios.find((f) => f.id === id), { nome, ativo, ordem }); else pd.funcionarios.push({ id: uid(), nome, ativo, ordem })
+    },
+    async pontoExcluirFuncionario(id) {
+      const pd = pontoDemo()
+      if (pd.marcacoes.some((m) => m.funcionario_id === id)) throw new Error('Este funcionário já tem marcações. Desative em vez de excluir.')
+      pd.funcionarios = pd.funcionarios.filter((f) => f.id !== id)
+    },
+    async pontoDefinirPin(id, pin) { if (!/^[0-9]{4}$/.test(pin)) throw new Error('O PIN precisa ter 4 números.'); pontoDemo().comPin.add(id) },
+    async pontoDefinirLocal(lat, lng, raio) { pontoDemo().config = { id: 1, loja_lat: lat, loja_lng: lng, raio_m: raio } },
   }
+}
+
+// Ponto na demonstração: 3 pessoas fictícias com as duas últimas semanas batidas
+let _pontoDemo = null
+function pontoDemo() {
+  if (_pontoDemo) return _pontoDemo
+  const funcionarios = [{ id: 'pf1', nome: 'Ana (exemplo)', ativo: true, ordem: 1 }, { id: 'pf2', nome: 'Bruno (exemplo)', ativo: true, ordem: 2 }, { id: 'pf3', nome: 'Carla (exemplo)', ativo: true, ordem: 3 }]
+  const turnos = { pf1: ['08:00', '12:00', '13:00', '17:00'], pf2: ['17:00', '21:00', '21:30', '01:30'], pf3: ['11:00', '15:00', '15:30', '19:30'] }
+  const marcacoes = []
+  const hoje = new Date(Date.now() - 3 * 3600e3)
+  for (let k = 14; k >= 0; k--) {
+    const d = new Date(hoje.getTime() - k * 864e5).toISOString().slice(0, 10)
+    for (const [f, hs] of Object.entries(turnos)) {
+      if (k === 0 && f !== 'pf1') continue
+      const tipos = ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
+      hs.forEach((h, i) => {
+        if (k === 0 && i > 0) return
+        if (k === 3 && f === 'pf3' && i === 3) return            // um esquecimento de saída
+        const vira = f === 'pf2' && i === 3                         // saída depois da meia-noite
+        const dia = vira ? new Date(new Date(d).getTime() + 864e5).toISOString().slice(0, 10) : d
+        const jitter = ((k * 7 + i * 3) % 9) - 4
+        const ts = new Date(new Date(`${dia}T${h}:00-03:00`).getTime() + jitter * 60000).toISOString()
+        marcacoes.push({ id: `${f}-${k}-${i}`, funcionario_id: f, tipo: tipos[i], ts, turno_dia: d, origem: 'app', distancia_m: 10 + ((k + i) % 40), lat: -23.5, lng: -46.6 })
+      })
+    }
+  }
+  _pontoDemo = { funcionarios, marcacoes, ajustes: [], comPin: new Set(['pf1', 'pf2']), config: { id: 1, loja_lat: -23.5, loja_lng: -46.6, raio_m: 150 } }
+  return _pontoDemo
 }
 
 export const api = DEMO ? demoApi() : supabaseApi()
