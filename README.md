@@ -6,6 +6,7 @@ Página inicial com os **painéis** da Yankee. Cada painel tem um responsável e
 |---|---|---|
 | **Transferências** | Raquel · Administrativo | Envios da Yankee para os HubFood (detalhes abaixo) |
 | **Financeiro** | Daniel · Direção | Contas a pagar do dia (3LM + manuais + custos fixos) com marcar como pago, vendas e meta do mês com quanto falta, DRE gerencial com legado e BV abaixo do EBITDA, custos fixos recorrentes. Só aparece para quem for liberado nele (ser master não basta) |
+| **Ponto** | Raquel · Administrativo | Hoje (quem está na loja), horas por pessoa, adicional noturno (22h–5h, hora de 52min30s), pendências, correção de marcações com motivo e histórico, exportação Excel, PINs, equipe e local da loja. Só quem tiver `ponto` liberado (hoje Daniel e Raquel); ser master não basta |
 | **Nutrição** | Rebeca · Nutricionista | Relatórios das visitas técnicas (texto + fotos), pontos positivos/negativos por funcionário, ações com resposta e prazo, relatório semanal para a equipe (WhatsApp/PDF), ranking e meta de bônus |
 
 ### Painel Transferências
@@ -34,6 +35,15 @@ As regras são aplicadas no próprio banco (Row Level Security), não só na tel
 
 ---
 
+### Página de ponto da equipe
+
+- **Endereço:** https://dkiemle-svg.github.io/yankee-transferencias/ponto.html — cada funcionário abre no próprio celular e adiciona à tela inicial.
+- Sem login: escolhe o nome e digita o PIN de 4 números. A hora é a do servidor.
+- Só registra com a **localização ligada e dentro do raio da loja** (padrão 150 m). Sem localização, com sinal fraco (>200 m de precisão) ou longe, a batida é recusada. Serviço externo: o gestor inclui a marcação no painel, com motivo.
+- 5 PINs errados em 15 min bloqueiam aquele funcionário por 15 min; trocar o PIN desbloqueia.
+- Antes de usar: no painel Ponto → Equipe, definir o PIN de cada um e, pelo celular dentro da loja, tocar em "Usar minha localização atual".
+- Banco: `supabase/painel_ponto.sql`; testes locais com `bash scripts/test_ponto_sql.sh` (Postgres 16) e `npm test`.
+
 ## Onde está publicado
 
 - **Site:** https://dkiemle-svg.github.io/yankee-transferencias/
@@ -50,7 +60,7 @@ As regras são aplicadas no próprio banco (Row Level Security), não só na tel
 
 ## Montar do zero em outro projeto (se precisar)
 
-1. Supabase → SQL Editor: rode `supabase/schema.sql`, `supabase/painel_nutricao.sql`, `supabase/seguranca_acessos.sql`, `supabase/painel_financeiro.sql` e depois `supabase/seed.sql` (a carga da planilha não fica no GitHub).
+1. Supabase → SQL Editor: rode `supabase/schema.sql`, `supabase/painel_nutricao.sql`, `supabase/seguranca_acessos.sql`, `supabase/painel_financeiro.sql` (e os demais painel_*.sql, terminando em `supabase/painel_ponto.sql`) e depois `supabase/seed.sql` (a carga da planilha não fica no GitHub).
 2. Supabase → Authentication → Sign In / Providers: desligue **Confirm email**.
 3. Troque URL e chave em `src/config.js`.
 4. GitHub → Settings → Pages → Source: **GitHub Actions**.
