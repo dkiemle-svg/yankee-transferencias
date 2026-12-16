@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeftRight, LayoutDashboard, Package, LogOut, Moon, Sun, KeyRound, ClipboardList, ListChecks, Users, Trophy, Home as HomeIcon, Salad, FileChartColumn, Landmark, Gauge, ReceiptText, TrendingUp, Table2, Repeat, ChartBarBig, Boxes, ClipboardCheck, NotebookPen, Settings2, PartyPopper, Lightbulb, Percent } from 'lucide-react'
+import { ArrowLeftRight, LayoutDashboard, Package, LogOut, Moon, Sun, KeyRound, ClipboardList, ListChecks, Users, Trophy, Home as HomeIcon, Salad, FileChartColumn, Landmark, Gauge, ReceiptText, TrendingUp, Table2, Repeat, ChartBarBig, Boxes, ClipboardCheck, NotebookPen, Settings2, PartyPopper, Lightbulb, Percent, Clock, CalendarClock, Timer, UsersRound } from 'lucide-react'
 import { api, DEMO } from './lib/api.js'
 import { ToastProvider, ConfirmProvider, Modal, useToast } from './components/ui.jsx'
 import Login from './pages/Login.jsx'
@@ -10,6 +10,7 @@ import Home from './pages/Home.jsx'
 import NutriPanel from './pages/NutriPanel.jsx'
 import FinPanel from './pages/FinPanel.jsx'
 import EstoquePanel from './pages/EstoquePanel.jsx'
+import PontoPanel from './pages/PontoPanel.jsx'
 
 // Painéis do sistema. Cada um tem um responsável e suas próprias abas.
 export const PANELS = [
@@ -57,6 +58,16 @@ export const PANELS = [
       { id: 'est-movs', label: 'Lançamentos', icon: NotebookPen },
       { id: 'est-cmv', label: 'CMV', icon: Percent },
       { id: 'est-cadastros', label: 'Cadastros', icon: Settings2 },
+    ],
+  },
+  {
+    // restricted: só quem tem 'ponto' em access (Daniel e Raquel); ser master não basta
+    key: 'ponto', name: 'Ponto', icon: Clock, owner: 'Raquel · Administrativo', restricted: true,
+    desc: 'Ponto da equipe: quem está na loja, horas, adicional noturno, correções, PINs e local da loja.',
+    tabs: [
+      { id: 'ponto-hoje', label: 'Hoje', icon: CalendarClock },
+      { id: 'ponto-horas', label: 'Horas', icon: Timer },
+      { id: 'ponto-equipe', label: 'Equipe', icon: UsersRound },
     ],
   },
 ]
@@ -202,6 +213,7 @@ function Shell() {
             {canSee && panel.key === 'nutricao' && <NutriPanel store={store} tab={route} go={setRoute} />}
             {canSee && panel.key === 'financeiro' && <FinPanel store={store} tab={route} go={setRoute} />}
             {canSee && panel.key === 'estoque' && <EstoquePanel store={store} tab={route} />}
+            {canSee && panel.key === 'ponto' && <PontoPanel store={store} tab={route} />}
           </>
         )}
       </main>

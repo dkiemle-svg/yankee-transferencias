@@ -683,3 +683,17 @@ tr.est-fora td { background: color-mix(in srgb, var(--danger) 6%, var(--surface)
 .ins-nota h4 { margin: 0 0 4px; font-size: 14px; }
 .ins-nota p { margin: 0; white-space: pre-wrap; line-height: 1.5; color: var(--text-2); font-size: 13.5px; }
 @media (max-width: 760px) { .ins-grid { grid-template-columns: 1fr; } .ins-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); } .export-pop { right: auto; left: 0; } }
+
+/* ---------- Ponto ---------- */
+.pi-ponto { background: color-mix(in srgb, var(--series-3) 16%, transparent); color: var(--series-3); }
+.ponto-hoje { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding: 14px 18px 18px; }
+.ponto-pessoa { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.ponto-pessoa .pill { height: 26px; width: 26px; padding: 0; justify-content: center; flex: none; }
+.ponto-pessoa.fora { opacity: .7; }
+.ponto-pessoa .muted { font-size: 13px; }
+.ponto-dias td { white-space: nowrap; }
+.ponto-cel { border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; padding: 2px 4px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px; font-variant-numeric: tabular-nums; }
+.ponto-cel:hover { background: var(--surface-3); }
+.ponto-ed { color: var(--warn); }
+.ponto-loc { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--text-3); margin-left: 4px; text-decoration: none; }
+.ponto-loc:hover { color: var(--accent); }
