@@ -1,0 +1,42 @@
+:root {
+  --pt-bg: #111110; --pt-card: #1b1b1a; --pt-line: #2e2e2c; --pt-text: #f3f2ef; --pt-mut: #9b9a94;
+  --pt-red: #c8282b; --pt-red-2: #a51f22; --pt-ok: #13843a; --pt-err-bg: #3b1716; --pt-err: #ff9f9a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--pt-bg); color: var(--pt-text); font-family: 'Inter', system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+.pt { min-height: 100dvh; max-width: 480px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; }
+.pt-head { text-align: center; padding: 8px 0 4px; }
+.pt-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: var(--pt-mut); letter-spacing: .02em; }
+.pt-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--pt-red); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.pt-clock { font-size: 64px; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.pt-date { color: var(--pt-mut); font-size: 15px; }
+.pt-tip { display: flex; gap: 10px; align-items: flex-start; background: #23221f; border: 1px solid var(--pt-line); border-radius: 12px; padding: 12px; font-size: 13px; line-height: 1.45; color: #d8d6cf; }
+.pt-tip button { background: none; border: 0; color: var(--pt-mut); font-size: 16px; padding: 0 2px; }
+.pt-card { background: var(--pt-card); border: 1px solid var(--pt-line); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.pt-field { display: flex; flex-direction: column; gap: 6px; }
+.pt-field > span { font-size: 13px; font-weight: 600; color: var(--pt-mut); text-transform: uppercase; letter-spacing: .06em; }
+.pt-field select, .pt-field input { width: 100%; font: inherit; font-size: 18px; color: var(--pt-text); background: #121211; border: 1px solid var(--pt-line); border-radius: 12px; padding: 14px; outline: none; appearance: none; }
+.pt-field select { background-image: linear-gradient(45deg, transparent 50%, #9b9a94 50%), linear-gradient(135deg, #9b9a94 50%, transparent 50%); background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%; background-size: 6px 6px; background-repeat: no-repeat; }
+.pt-field select:focus, .pt-field input:focus { border-color: var(--pt-red); }
+.pt-pin { text-align: center; letter-spacing: .6em; font-size: 28px !important; font-weight: 700; }
+.pt-pin:disabled, .pt-field select:disabled { opacity: .5; }
+.pt-err { background: var(--pt-err-bg); color: var(--pt-err); border-radius: 12px; padding: 12px 14px; font-size: 15px; line-height: 1.4; font-weight: 500; }
+.pt-help { border: 1px solid var(--pt-line); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.45; color: #d8d6cf; }
+.pt-help p { margin: 6px 0 0; }
+.pt-marcs { list-style: none; margin: 0; padding: 0; border: 1px solid var(--pt-line); border-radius: 12px; overflow: hidden; }
+.pt-marcs li { display: flex; justify-content: space-between; padding: 11px 14px; font-size: 15px; }
+.pt-marcs li + li { border-top: 1px solid var(--pt-line); }
+.pt-marcs strong { font-variant-numeric: tabular-nums; }
+.pt-btn { width: 100%; border: 0; border-radius: 14px; padding: 20px; font: inherit; font-size: 19px; font-weight: 700; color: #fff; background: var(--pt-red); cursor: pointer; }
+.pt-btn:active { background: var(--pt-red-2); transform: scale(.99); }
+.pt-btn:disabled { opacity: .6; }
+.pt-btn-2 { background: transparent; border: 1px solid var(--pt-line); color: var(--pt-text); font-size: 16px; padding: 15px; }
+.pt-mut { color: var(--pt-mut); font-size: 13px; margin: 0; }
+.pt-center { text-align: center; }
+.pt-ok { justify-content: center; align-items: center; text-align: center; background: var(--pt-ok); max-width: none; }
+.pt-ok h1 { margin: 8px 0 0; font-size: 26px; }
+.pt-ok p { margin: 4px 0; font-size: 18px; }
+.pt-ok .pt-mut { color: rgba(255,255,255,.75); margin-top: 24px; }
+.pt-check { width: 88px; height: 88px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; font-size: 48px; font-weight: 800; }
+.pt-big { font-size: 64px !important; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
