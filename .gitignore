@@ -9,3 +9,4 @@ supabase/seed.sql
 scripts/relatorios_rebeca.txt
 supabase/nutri_seed.sql
 supabase/fin_seed.sql
+supabase/ponto_seed.sql
