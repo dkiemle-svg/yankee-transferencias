@@ -65,7 +65,7 @@ export const PANELS = [
     key: 'ponto', name: 'Ponto', icon: Clock, owner: 'Raquel · Administrativo', restricted: true,
     desc: 'Ponto da equipe: quem está na loja, horas, adicional noturno, correções, PINs e local da loja.',
     tabs: [
-      { id: 'ponto-hoje', label: 'Hoje', icon: CalendarClock },
+      { id: 'ponto-dias', label: 'Dias', icon: CalendarClock },
       { id: 'ponto-horas', label: 'Horas', icon: Timer },
       { id: 'ponto-equipe', label: 'Equipe', icon: UsersRound },
     ],

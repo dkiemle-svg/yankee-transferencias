@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Clock, Coffee, LogOut, UserX, MapPin, Pencil, Plus, Download, KeyRound, Trash2, History, LocateFixed, AlertTriangle, Moon, Users } from 'lucide-react'
+import { Clock, Coffee, LogOut, UserX, MapPin, Pencil, Plus, Download, KeyRound, Trash2, History, LocateFixed, AlertTriangle, Moon, Users, Timer, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { Modal, useToast, useConfirm, DateRangePicker } from '../components/ui.jsx'
 import { presetRange, dateBR } from '../lib/format.js'
@@ -17,57 +17,80 @@ export default function PontoPanel({ store, tab }) {
   const [dados, setDados] = useState(null)
   const [erro, setErro] = useState('')
   const [agora, setAgora] = useState(new Date())
-
   const hoje = diaLocal(agora)
+  const [dia, setDia] = useState(hoje)
+
   const carregar = useCallback(async () => {
     try {
       setErro('')
-      const de = periodo.de && periodo.de < somaDia(hoje, -1) ? periodo.de : somaDia(hoje, -1)
-      const ate = periodo.ate && periodo.ate > hoje ? periodo.ate : hoje
+      const de = [periodo.de, somaDia(dia, -1), somaDia(hoje, -1)].filter(Boolean).sort()[0]
+      const ate = [periodo.ate, dia, hoje].filter(Boolean).sort().pop()
       setDados(await api.pontoLoad({ de, ate }))
     } catch (e) { setErro(e.message) }
-  }, [periodo.de, periodo.ate, hoje])
+  }, [periodo.de, periodo.ate, hoje, dia])
   useEffect(() => { carregar() }, [carregar])
-  useEffect(() => { const t = setInterval(() => { setAgora(new Date()); if (tab === 'ponto-hoje') carregar() }, 60000); return () => clearInterval(t) }, [tab, carregar])
+  useEffect(() => { const t = setInterval(() => { setAgora(new Date()); if (tab === 'ponto-dias' && dia === diaLocal()) carregar() }, 60000); return () => clearInterval(t) }, [tab, carregar])
 
   const turnos = useMemo(() => (dados ? montarTurnos(dados.marcacoes, agora) : []), [dados, agora])
   const nomes = useMemo(() => Object.fromEntries((dados?.funcionarios || []).map((f) => [f.id, f.nome])), [dados])
-  const ctx = { dados, turnos, nomes, carregar, toast, periodo, setPeriodo, hoje, agora, store }
+  const ctx = { dados, turnos, nomes, carregar, toast, periodo, setPeriodo, hoje, agora, store, dia, setDia }
 
   if (erro) return <div className="err">{erro}</div>
   if (!dados) return <div className="center-screen"><div><div className="spinner" />Carregando…</div></div>
   return (
     <>
-      {tab === 'ponto-hoje' && <Hoje ctx={ctx} />}
+      {(tab === 'ponto-dias' || tab === 'ponto-hoje') && <Dias ctx={ctx} />}
       {tab === 'ponto-horas' && <Horas ctx={ctx} />}
       {tab === 'ponto-equipe' && <Equipe ctx={ctx} />}
     </>
   )
 }
 
-// ---------------- Hoje ----------------
-function Hoje({ ctx }) {
-  const { dados, turnos, hoje } = ctx
-  const ativos = dados.funcionarios.filter((f) => f.ativo)
+// ---------------- Dias ----------------
+function Dias({ ctx }) {
+  const { dados, turnos, hoje, dia, setDia } = ctx
+  const ehHoje = dia === hoje
+  const ativos = dados.funcionarios.filter((f) => f.ativo || turnos.some((t) => t.funcionario_id === f.id && t.turno_dia === dia))
+  const linhaHoras = (t) => [
+    `Entrada ${hhmm(t.entrada.ts)}`,
+    t.intervalo_inicio && `intervalo ${hhmm(t.intervalo_inicio.ts)}–${t.intervalo_fim ? hhmm(t.intervalo_fim.ts) : '?'}`,
+    t.saida && `saída ${hhmm(t.saida.ts)}`,
+  ].filter(Boolean).join(' · ')
   const estado = (f) => {
-    const t = turnos.filter((x) => x.funcionario_id === f.id && (x.aberto || x.turno_dia === hoje)).pop()
-    if (!t || !t.entrada) return { k: 'fora', label: 'Não bateu hoje', icon: UserX, cls: '' }
-    if (t.saida) return { k: 'saiu', label: `Saiu às ${hhmm(t.saida.ts)}`, sub: `Entrou ${hhmm(t.entrada.ts)} · ${fmtHoras(t.trabalhadoMin)} trabalhadas`, icon: LogOut, cls: '' }
-    if (t.intervalo_inicio && !t.intervalo_fim) return { k: 'int', label: `No intervalo desde ${hhmm(t.intervalo_inicio.ts)}`, sub: `Entrou ${hhmm(t.entrada.ts)}`, icon: Coffee, cls: 'warn' }
-    return { k: 'turno', label: `Em turno desde ${hhmm(t.entrada.ts)}`, sub: `${fmtHoras(t.trabalhadoMin)} até agora`, icon: Clock, cls: 'good' }
+    const t = turnos.filter((x) => x.funcionario_id === f.id && (x.turno_dia === dia || (ehHoje && x.aberto))).pop()
+    if (!t || !t.entrada) return { k: 'fora', label: ehHoje ? 'Não bateu hoje' : 'Não bateu', icon: UserX, cls: '' }
+    if (t.aberto && !t.saida) {
+      if (t.intervalo_inicio && !t.intervalo_fim) return { k: 'int', label: `No intervalo desde ${hhmm(t.intervalo_inicio.ts)}`, sub: linhaHoras(t), icon: Coffee, cls: 'warn' }
+      return { k: 'turno', label: `Em turno desde ${hhmm(t.entrada.ts)}`, sub: `${linhaHoras(t)} · ${fmtHoras(t.trabalhadoMin)} até agora`, icon: Clock, cls: 'good' }
+    }
+    if (t.pendencias.length) return { k: 'pend', label: `Pendência: ${t.pendencias.join(', ')}`, sub: linhaHoras(t), icon: AlertTriangle, cls: 'warn' }
+    return { k: 'saiu', label: `${fmtHoras(t.trabalhadoMin)} trabalhadas${t.noturnoMin ? ` · ${fmtHoras(t.noturnoReduzidoMin)} noturno` : ''}`, sub: linhaHoras(t), icon: LogOut, cls: '' }
   }
   const lista = ativos.map((f) => ({ f, e: estado(f) }))
-  const conta = (k) => lista.filter((x) => x.e.k === k).length
+  const conta = (...k) => lista.filter((x) => k.includes(x.e.k)).length
+  const horasDia = totais(turnos.filter((t) => t.turno_dia === dia))
   return (
     <>
+      <div className="filters" style={{ padding: '0 0 12px' }}>
+        <button className="btn icon" onClick={() => setDia(somaDia(dia, -1))} aria-label="Dia anterior"><ChevronLeft /></button>
+        <input className="input" type="date" value={dia} max={hoje} onChange={(e) => e.target.value && setDia(e.target.value)} style={{ width: 160 }} />
+        <button className="btn icon" onClick={() => setDia(somaDia(dia, 1))} disabled={dia >= hoje} aria-label="Próximo dia"><ChevronRight /></button>
+        {!ehHoje && <button className="btn" onClick={() => setDia(hoje)}>Hoje</button>}
+      </div>
       <div className="kpis">
-        <div className="card kpi"><small><Clock />Em turno</small><div className="val">{conta('turno')}</div></div>
-        <div className="card kpi"><small><Coffee />No intervalo</small><div className="val">{conta('int')}</div></div>
-        <div className="card kpi"><small><LogOut />Já saíram</small><div className="val">{conta('saiu')}</div></div>
+        {ehHoje ? <>
+          <div className="card kpi"><small><Clock />Em turno</small><div className="val">{conta('turno')}</div></div>
+          <div className="card kpi"><small><Coffee />No intervalo</small><div className="val">{conta('int')}</div></div>
+          <div className="card kpi"><small><LogOut />Já saíram</small><div className="val">{conta('saiu', 'pend')}</div></div>
+        </> : <>
+          <div className="card kpi"><small><Users />Trabalharam</small><div className="val">{conta('saiu', 'pend', 'turno', 'int')}</div></div>
+          <div className="card kpi"><small><Timer />Horas no dia</small><div className="val">{fmtHoras(horasDia.trabalhadoMin)}</div></div>
+          <div className="card kpi"><small><AlertTriangle />Pendências</small><div className="val">{conta('pend')}</div></div>
+        </>}
         <div className="card kpi"><small><UserX />Não bateram</small><div className="val">{conta('fora')}</div></div>
       </div>
       <div className="card">
-        <div className="card-head"><div><h3>Hoje, {dateBR(hoje)}</h3><p>Atualiza sozinho a cada minuto. Página da equipe: <a className="link" href={PAGINA_PONTO()} target="_blank" rel="noreferrer">{PAGINA_PONTO()}</a></p></div></div>
+        <div className="card-head"><div><h3>{ehHoje ? 'Hoje, ' : ''}{dateBR(dia)}</h3><p>{ehHoje ? 'Atualiza sozinho a cada minuto. ' : 'Para corrigir uma marcação, use a aba Horas. '}Página da equipe: <a className="link" href={PAGINA_PONTO()} target="_blank" rel="noreferrer">{PAGINA_PONTO()}</a></p></div></div>
         <div className="ponto-hoje">
           {lista.map(({ f, e }) => {
             const I = e.icon
@@ -103,7 +126,7 @@ function Horas({ ctx }) {
         <DateRangePicker from={periodo.de} to={periodo.ate} onChange={(de, ate) => setPeriodo({ de, ate })} />
         <div className="grow" />
         <button className="btn" onClick={() => setHist(true)}><History />Histórico de edições</button>
-        <button className="btn" onClick={() => exportarExcel(porPessoa, periodo)}><Download />Exportar Excel</button>
+        <button className="btn" onClick={() => exportarExcel(porPessoa, periodo).catch((e) => ctx.toast(`Não foi possível exportar: ${e.message}`, 'error'))}><Download />Exportar Excel</button>
       </div>
       <div className="kpis">
         <div className="card kpi"><small><Clock />Horas trabalhadas</small><div className="val">{fmtHoras(geral.trabalhadoMin)}</div><div className="sub">{geral.dias} turnos no período</div></div>
@@ -247,7 +270,9 @@ async function exportarExcel(porPessoa, periodo) {
     while (nomes.includes(n)) n = n.slice(0, 29) + Math.floor(Math.random() * 90 + 10)
     nomes.push(n)
   }
-  await writeExcelFile(folhas, { sheets: nomes, fileName: `ponto_${periodo.de || 'inicio'}_${periodo.ate || 'hoje'}.xlsx` })
+  const larguras = [{ width: 22 }, ...TIPOS.map(() => ({ width: 16 })), { width: 10 }, { width: 16 }, { width: 28 }]
+  await writeExcelFile(folhas.map((data, i) => ({ sheet: nomes[i], data, columns: i === 0 ? [{ width: 26 }, { width: 9 }, { width: 10 }, { width: 14 }, { width: 16 }, { width: 12 }] : larguras })))
+    .toFile(`ponto_${periodo.de || 'inicio'}_${periodo.ate || 'hoje'}.xlsx`)
 }
 
 // ---------------- Equipe ----------------
