@@ -42,3 +42,4 @@ html, body { margin: 0; background: var(--pt-bg); color: var(--pt-text); font-fa
 .pt-big { font-size: 64px !important; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .pt-btn-ok { background: #fff; color: var(--pt-ok); max-width: 320px; margin-top: 28px; }
 .pt-btn-ok:active { background: #eaeaea; }
+.pt-demo { background: #f2c94c; color: #222; font-weight: 700; font-size: 12px; text-align: center; padding: 8px 10px; border-radius: 10px; letter-spacing: .02em; }

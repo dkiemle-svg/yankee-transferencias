@@ -3,7 +3,36 @@ import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../config.js'
 import { TIPO_LABEL, hhmm } from '../lib/ponto.js'
 
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+// ?demo na URL: nada vai para o banco; PIN 1234; aceita qualquer localização
+const DEMO = new URLSearchParams(window.location.search).has('demo')
+const sb = DEMO ? demoClient() : createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+
+function demoClient() {
+  const nomes = ['Daniel (teste)', 'Ana (exemplo)', 'Bruno (exemplo)']
+  const lista = nomes.map((nome, i) => ({ id: `demo${i}`, nome }))
+  const marcs = {}
+  const ordem = ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
+  const estado = (f) => {
+    const m = marcs[f] || []
+    const ult = m[m.length - 1]?.tipo
+    const prox = !ult || ult === 'saida' ? 'entrada' : ordem[ordem.indexOf(ult) + 1]
+    return { ok: true, proxima: prox, permite_saida: ult === 'entrada', marcacoes: ult === 'saida' || !ult ? (ult ? m : []) : m }
+  }
+  const wait = (v) => new Promise((r) => setTimeout(() => r({ data: v, error: null }), 300))
+  return {
+    rpc(nome, a) {
+      if (nome === 'ponto_lista') return wait(lista)
+      if (a.p_pin !== '1234') return wait({ ok: false, erro: 'pin' })
+      if (nome === 'ponto_status') return wait(estado(a.p_func))
+      if (a.p_lat == null) return wait({ ok: false, erro: 'sem_local' })
+      const m = marcs[a.p_func] || []
+      if (m[m.length - 1]?.tipo === 'saida' || !m.length) marcs[a.p_func] = []
+      const hora = new Date().toISOString()
+      marcs[a.p_func].push({ tipo: a.p_tipo, ts: hora })
+      return wait({ ...estado(a.p_func), registrada: a.p_tipo, hora })
+    },
+  }
+}
 
 const store = {
   get: (k) => { try { return localStorage.getItem(k) || '' } catch { return '' } },
@@ -112,6 +141,7 @@ export default function PontoApp() {
 
   return (
     <div className="pt">
+      {DEMO && <div className="pt-demo">MODO DEMONSTRAÇÃO · nada é gravado · PIN 1234 · aceita qualquer localização</div>}
       <header className="pt-head">
         <div className="pt-brand"><span className="pt-mark">Y</span>Yankee Ponto</div>
         <div className="pt-clock">{agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
