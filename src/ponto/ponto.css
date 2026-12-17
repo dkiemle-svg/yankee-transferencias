@@ -35,8 +35,10 @@ html, body { margin: 0; background: var(--pt-bg); color: var(--pt-text); font-fa
 .pt-mut { color: var(--pt-mut); font-size: 13px; margin: 0; }
 .pt-center { text-align: center; }
 .pt-ok { justify-content: center; align-items: center; text-align: center; background: var(--pt-ok); max-width: none; }
-.pt-ok h1 { margin: 8px 0 0; font-size: 26px; }
+.pt-ok h1 { margin: 12px 0 0; font-size: 24px; line-height: 1.25; max-width: 340px; }
 .pt-ok p { margin: 4px 0; font-size: 18px; }
 .pt-ok .pt-mut { color: rgba(255,255,255,.75); margin-top: 24px; }
 .pt-check { width: 88px; height: 88px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; font-size: 48px; font-weight: 800; }
 .pt-big { font-size: 64px !important; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.pt-btn-ok { background: #fff; color: var(--pt-ok); max-width: 320px; margin-top: 28px; }
+.pt-btn-ok:active { background: #eaeaea; }

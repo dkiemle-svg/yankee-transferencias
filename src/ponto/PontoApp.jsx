@@ -19,6 +19,7 @@ const ERROS = {
   sem_local: 'Não recebemos a sua localização. Ative a localização e tente de novo.',
   impreciso: 'Sinal de localização fraco. Vá para perto da porta ou de uma janela e tente de novo.',
 }
+const NOME_CONFIRMA = { entrada: 'entrada', intervalo_inicio: 'entrada no intervalo', intervalo_fim: 'saída do intervalo', saida: 'saída' }
 const erroTexto = (r) => (r.erro === 'longe' ? `Você está a ${Number(r.distancia_m).toLocaleString('pt-BR')} m da loja. O ponto só pode ser batido na loja.` : ERROS[r.erro] || 'Não foi possível registrar.')
 const semRede = (e) => !navigator.onLine || /fetch|network|Failed/i.test(String(e?.message || e))
 const msgFalha = (e) => (semRede(e) ? 'Sem internet. A batida não foi registrada.' : String(e?.message || e).replace(/^.*?: /, ''))
@@ -89,7 +90,7 @@ export default function PontoApp() {
       if (error) throw error
       if (!data.ok) { setErro(erroTexto(data)); if (data.erro === 'sem_local') setGeoAjuda(true); return }
       setFeito({ tipo, hora: data.hora, nome: lista.find((f) => f.id === func)?.nome })
-      setTimeout(() => { setFeito(null); limpar() }, 6000)
+      try { navigator.vibrate?.([120, 60, 120]) } catch { /* sem vibração */ }
     } catch (e) { setErro(msgFalha(e)) } finally { setOcupado(false) }
   }
 
@@ -99,12 +100,12 @@ export default function PontoApp() {
 
   if (feito) {
     return (
-      <div className="pt pt-ok" onClick={() => { setFeito(null); limpar() }}>
+      <div className="pt pt-ok" role="alert">
         <div className="pt-check">✓</div>
-        <h1>{TIPO_LABEL[feito.tipo]} {feito.tipo.startsWith('intervalo') ? 'registrado' : 'registrada'}</h1>
+        <h1>Ponto de {NOME_CONFIRMA[feito.tipo]} registrado com sucesso</h1>
         <p className="pt-big">{hhmm(feito.hora)}</p>
-        <p>{feito.nome}</p>
-        <p className="pt-mut">Toque para voltar</p>
+        <p>{feito.nome} · {data}</p>
+        <button className="pt-btn pt-btn-ok" onClick={() => { setFeito(null); limpar() }}>OK</button>
       </div>
     )
   }
