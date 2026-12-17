@@ -109,7 +109,7 @@ export default function PontoApp() {
     if (ocupado) return
     setOcupado(true); setErro(''); setGeoAjuda(false)
     let pos
-    try { pos = await localizacao() } catch {
+    try { pos = DEMO ? { lat: 0, lng: 0, precisao: 0 } : await localizacao() } catch {
       setOcupado(false); setGeoAjuda(true)
       setErro('Não foi possível pegar a sua localização. A batida não foi registrada.')
       return
@@ -141,7 +141,7 @@ export default function PontoApp() {
 
   return (
     <div className="pt">
-      {DEMO && <div className="pt-demo">MODO DEMONSTRAÇÃO · nada é gravado · PIN 1234 · aceita qualquer localização</div>}
+      {DEMO && <div className="pt-demo">MODO DEMONSTRAÇÃO · nada é gravado · PIN 1234 · sem localização</div>}
       <header className="pt-head">
         <div className="pt-brand"><span className="pt-mark">Y</span>Yankee Ponto</div>
         <div className="pt-clock">{agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
@@ -194,7 +194,7 @@ export default function PontoApp() {
             {estado.permite_saida && (
               <button className="pt-btn pt-btn-2" onClick={() => bater('saida')} disabled={ocupado}>Registrar saída (sem intervalo)</button>
             )}
-            <p className="pt-mut pt-center">A localização é conferida na hora da batida.</p>
+            {!DEMO && <p className="pt-mut pt-center">A localização é conferida na hora da batida.</p>}
           </>
         )}
       </main>
