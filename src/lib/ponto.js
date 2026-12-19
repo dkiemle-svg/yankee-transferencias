@@ -2,7 +2,7 @@
 // Horário de Brasília fixo em UTC−3 (sem horário de verão desde 2019).
 
 export const TIPOS = ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
-export const TIPO_LABEL = { entrada: 'Entrada', intervalo_inicio: 'Início do intervalo', intervalo_fim: 'Fim do intervalo', saida: 'Saída' }
+export const TIPO_LABEL = { entrada: 'Entrada', intervalo_inicio: 'Entrada no intervalo', intervalo_fim: 'Saída do intervalo', saida: 'Saída' }
 
 const MIN = 60000
 const DIA = 24 * 60 * MIN
@@ -86,3 +86,87 @@ export function fmtHoras(min) {
 export const hhmm = (ts) => (ts ? new Date(local(ts)).toISOString().slice(11, 16) : '')
 // Data local YYYY-MM-DD
 export const diaLocal = (ts = new Date()) => new Date(local(ts)).toISOString().slice(0, 10)
+
+// ---------------- Escala e alertas ----------------
+export const DIAS_SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
+export const DIAS_CURTOS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+export const JUSTIFICATIVAS = { falta_justificada: 'Falta justificada', atestado: 'Atestado', folga: 'Folga', servico_externo: 'Serviço externo', outro: 'Outro' }
+export const ALERTA_LABEL = { atraso: 'Atraso', saida_antecipada: 'Saída antecipada', hora_extra: 'Hora extra', intervalo: 'Intervalo fora', falta: 'Falta' }
+
+export const diaSemana = (dia) => new Date(`${dia}T12:00:00Z`).getUTCDay()
+const proxDia = (dia) => new Date(new Date(`${dia}T12:00:00Z`).getTime() + DIA).toISOString().slice(0, 10)
+const hm = (t) => String(t || '').slice(0, 5)
+const quando = (dia, hora) => new Date(`${dia}T${hm(hora)}:00-03:00`).getTime()
+
+// Horários previstos (em ms) de um dia, pela escala
+export function previsto(escala, dia) {
+  const e = escala.find((x) => x.dia_semana === diaSemana(dia))
+  if (!e) return null
+  const entrada = quando(dia, e.entrada)
+  let saida = quando(dia, e.saida); if (saida <= entrada) saida = quando(proxDia(dia), e.saida)
+  const fixo = !!(e.intervalo_inicio && e.intervalo_fim)
+  return { escala: e, entrada, saida, fixo, ii: fixo ? quando(dia, e.intervalo_inicio) : null, fi: fixo ? quando(dia, e.intervalo_fim) : null, maxIntervalo: e.intervalo_max_min ?? 60 }
+}
+
+function alertasDoTurno(t, p, tol) {
+  const out = []
+  const ms = (k) => (t[k] ? new Date(t[k].ts).getTime() : null)
+  const e = ms('entrada'), ii = ms('intervalo_inicio'), fi = ms('intervalo_fim'), s = ms('saida')
+  const dif = (a, b) => Math.round((a - b) / MIN)
+  if (e != null && dif(e, p.entrada) > tol) out.push({ tipo: 'atraso', min: dif(e, p.entrada) })
+  if (ii != null && fi != null) {
+    if (p.fixo) {
+      const desvio = Math.max(Math.abs(dif(ii, p.ii)), Math.abs(dif(fi, p.fi)))
+      if (desvio > tol) out.push({ tipo: 'intervalo', min: desvio })
+    } else {
+      const excesso = dif(fi, ii) - p.maxIntervalo
+      if (excesso > tol) out.push({ tipo: 'intervalo', min: excesso })
+    }
+  }
+  if (s != null) {
+    const d = dif(s, p.saida)
+    if (d < -tol) out.push({ tipo: 'saida_antecipada', min: -d })
+    else if (d > tol) out.push({ tipo: 'hora_extra', min: d })
+  }
+  return out
+}
+
+// Compara batidas com a escala. Devolve ocorrências por funcionário/dia e um resumo por pessoa.
+// Falta só é apontada para quem tem folgas configuradas (folgas != null), em dias antes de hoje.
+export function analisar({ turnos, funcionarios, escala, justificativas = [], de, ate, tolerancia = 10, hoje }) {
+  const dias = new Map()
+  const porPessoa = {}
+  const just = new Map(justificativas.map((j) => [`${j.funcionario_id}|${j.dia}`, j]))
+  const turnoDe = new Map(turnos.map((t) => [`${t.funcionario_id}|${t.turno_dia}`, t]))
+  for (const f of funcionarios) {
+    const r = porPessoa[f.id] = { dias: 0, atrasos: 0, atrasoMin: 0, saidas: 0, saidaMin: 0, extras: 0, extraMin: 0, intervalos: 0, faltas: 0, justificadas: 0, pendencias: 0 }
+    for (let d = de; d && d <= ate; d = proxDia(d)) {
+      const k = `${f.id}|${d}`
+      const t = turnoDe.get(k), j = just.get(k) || null, p = previsto(escala, d)
+      const folga = Array.isArray(f.folgas) && f.folgas.includes(diaSemana(d))
+      if (t) {
+        const alertas = p && !t.aberto ? alertasDoTurno(t, p, tolerancia) : (p && t.entrada ? alertasDoTurno({ entrada: t.entrada }, p, tolerancia) : [])
+        dias.set(k, { funcionario_id: f.id, dia: d, turno: t, previsto: p, justificativa: j, folga, alertas })
+        r.dias += 1; if (t.pendencias.length) r.pendencias += 1
+        if (j) { r.justificadas += 1; continue }
+        for (const a of alertas) {
+          if (a.tipo === 'atraso') { r.atrasos += 1; r.atrasoMin += a.min }
+          if (a.tipo === 'saida_antecipada') { r.saidas += 1; r.saidaMin += a.min }
+          if (a.tipo === 'hora_extra') { r.extras += 1; r.extraMin += a.min }
+          if (a.tipo === 'intervalo') r.intervalos += 1
+        }
+        continue
+      }
+      if (d >= hoje) continue
+      if (j) { dias.set(k, { funcionario_id: f.id, dia: d, turno: null, previsto: p, justificativa: j, folga, alertas: [] }); r.justificadas += 1; continue }
+      if (!Array.isArray(f.folgas) || !f.ativo) continue
+      if (folga) { dias.set(k, { funcionario_id: f.id, dia: d, turno: null, previsto: p, justificativa: null, folga: true, alertas: [] }); continue }
+      if (!p) continue
+      dias.set(k, { funcionario_id: f.id, dia: d, turno: null, previsto: p, justificativa: null, folga: false, alertas: [{ tipo: 'falta', min: 0 }] })
+      r.faltas += 1
+    }
+  }
+  return { dias, porPessoa }
+}
+
+export const textoAlerta = (a) => (a.tipo === 'falta' ? 'Falta' : `${ALERTA_LABEL[a.tipo]} ${fmtHoras(a.min)}`)
