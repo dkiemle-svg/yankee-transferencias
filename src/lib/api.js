@@ -299,14 +299,24 @@ function supabaseApi() {
         const page = ok(await sb.from('ponto_marcacoes').select('*').gte('turno_dia', de).lte('turno_dia', ate).order('ts').range(from, from + 999))
         marcacoes.push(...page); if (page.length < 1000) break
       }
-      const [funcionarios, ajustes, comPin, config] = await Promise.all([
+      const [funcionarios, ajustes, comPin, config, escala, justificativas] = await Promise.all([
         sb.from('ponto_funcionarios').select('*').order('ordem').order('nome').then(ok),
         sb.from('ponto_ajustes').select('*').gte('em', `${de}T00:00:00-03:00`).order('em', { ascending: false }).then(ok),
         sb.rpc('ponto_com_pin').then(ok),
         sb.from('ponto_config').select('*').maybeSingle().then(ok),
+        sb.from('ponto_escala').select('*').order('dia_semana').then(ok),
+        sb.from('ponto_justificativas').select('*').gte('dia', de).lte('dia', ate).then(ok),
       ])
-      return { funcionarios, marcacoes, ajustes, comPin: new Set(comPin), config }
+      return { funcionarios, marcacoes, ajustes, comPin: new Set(comPin), config, escala, justificativas }
     },
+    async pontoJustificar({ funcionario_id, dia, tipo, obs }) {
+      const { data: { user } } = await sb.auth.getUser()
+      ok(await sb.from('ponto_justificativas').upsert({ funcionario_id, dia, tipo, obs: obs?.trim() || null, por: user?.id || null, em: new Date().toISOString() }, { onConflict: 'funcionario_id,dia' }))
+    },
+    async pontoRemoverJustificativa(id) { ok(await sb.from('ponto_justificativas').delete().eq('id', id)) },
+    async pontoSalvarEscala(linhas) { ok(await sb.from('ponto_escala').upsert(linhas)) },
+    async pontoSalvarConfig(patch) { ok(await sb.from('ponto_config').update(patch).eq('id', 1)) },
+    async pontoSalvarFolgas(id, folgas) { ok(await sb.from('ponto_funcionarios').update({ folgas }).eq('id', id)) },
     async pontoAjustar({ id = null, funcionario_id, tipo, ts, motivo }) { return ok(await sb.rpc('ponto_ajustar', { p_id: id, p_func: funcionario_id, p_tipo: tipo, p_ts: ts, p_motivo: motivo })) },
     async pontoExcluir(id, motivo) { ok(await sb.rpc('ponto_excluir', { p_id: id, p_motivo: motivo })) },
     async pontoSalvarFuncionario({ id, nome, ativo = true, ordem = 0 }) {
@@ -576,8 +586,16 @@ function demoApi() {
     // ----- Ponto (demonstração, só na memória) -----
     async pontoLoad({ de, ate }) {
       const pd = pontoDemo()
-      return { ...clone({ funcionarios: pd.funcionarios, ajustes: pd.ajustes, config: pd.config }), marcacoes: clone(pd.marcacoes.filter((m) => m.turno_dia >= de && m.turno_dia <= ate)), comPin: new Set(pd.comPin) }
+      return { ...clone({ funcionarios: pd.funcionarios, ajustes: pd.ajustes, config: pd.config, escala: pd.escala }), marcacoes: clone(pd.marcacoes.filter((m) => m.turno_dia >= de && m.turno_dia <= ate)), comPin: new Set(pd.comPin), justificativas: clone(pd.justificativas.filter((j) => j.dia >= de && j.dia <= ate)) }
     },
+    async pontoJustificar({ funcionario_id, dia, tipo, obs }) {
+      const pd = pontoDemo(); const j = pd.justificativas.find((x) => x.funcionario_id === funcionario_id && x.dia === dia)
+      if (j) Object.assign(j, { tipo, obs }); else pd.justificativas.push({ id: uid(), funcionario_id, dia, tipo, obs, em: new Date().toISOString() })
+    },
+    async pontoRemoverJustificativa(id) { const pd = pontoDemo(); pd.justificativas = pd.justificativas.filter((j) => j.id !== id) },
+    async pontoSalvarEscala(linhas) { const pd = pontoDemo(); for (const l of linhas) Object.assign(pd.escala.find((e) => e.dia_semana === l.dia_semana), l) },
+    async pontoSalvarConfig(patch) { Object.assign(pontoDemo().config, patch) },
+    async pontoSalvarFolgas(id, folgas) { pontoDemo().funcionarios.find((f) => f.id === id).folgas = folgas },
     async pontoAjustar({ id, funcionario_id, tipo, ts, motivo }) {
       if (!String(motivo || '').trim()) throw new Error('Informe o motivo da alteração.')
       const pd = pontoDemo(); const iso = new Date(ts).toISOString()
@@ -606,31 +624,38 @@ function demoApi() {
   }
 }
 
-// Ponto na demonstração: 3 pessoas fictícias com as duas últimas semanas batidas
+// Ponto na demonstração: 3 pessoas fictícias com as duas últimas semanas batidas, no horário da loja
 let _pontoDemo = null
 function pontoDemo() {
   if (_pontoDemo) return _pontoDemo
-  const funcionarios = [{ id: 'pf1', nome: 'Ana (exemplo)', ativo: true, ordem: 1 }, { id: 'pf2', nome: 'Bruno (exemplo)', ativo: true, ordem: 2 }, { id: 'pf3', nome: 'Carla (exemplo)', ativo: true, ordem: 3 }]
-  const turnos = { pf1: ['08:00', '12:00', '13:00', '17:00'], pf2: ['17:00', '21:00', '21:30', '01:30'], pf3: ['11:00', '15:00', '15:30', '19:30'] }
+  const funcionarios = [{ id: 'pf1', nome: 'Ana (exemplo)', ativo: true, ordem: 1, folgas: [1] }, { id: 'pf2', nome: 'Bruno (exemplo)', ativo: true, ordem: 2, folgas: [2] }, { id: 'pf3', nome: 'Carla (exemplo)', ativo: true, ordem: 3, folgas: null }]
+  const escala = [0, 1, 2, 3, 4].map((d) => ({ dia_semana: d, entrada: '14:30:00', intervalo_inicio: '16:00:00', intervalo_fim: '17:00:00', intervalo_max_min: 60, saida: '23:30:00' }))
+    .concat([5, 6].map((d) => ({ dia_semana: d, entrada: '15:30:00', intervalo_inicio: null, intervalo_fim: null, intervalo_max_min: 60, saida: '00:30:00' })))
   const marcacoes = []
   const hoje = new Date(Date.now() - 3 * 3600e3)
+  const tipos = ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
   for (let k = 14; k >= 0; k--) {
     const d = new Date(hoje.getTime() - k * 864e5).toISOString().slice(0, 10)
-    for (const [f, hs] of Object.entries(turnos)) {
-      if (k === 0 && f !== 'pf1') continue
-      const tipos = ['entrada', 'intervalo_inicio', 'intervalo_fim', 'saida']
+    const dow = new Date(`${d}T12:00:00Z`).getUTCDay(); const fds = dow >= 5
+    const hs = fds ? ['15:30', '19:00', '19:50', '00:30'] : ['14:30', '16:00', '17:00', '23:30']
+    for (const f of funcionarios) {
+      if (f.folgas?.includes(dow)) continue
+      if (f.id === 'pf2' && k === 6) continue                         // uma falta
+      if (k === 0 && f.id !== 'pf1') continue
       hs.forEach((h, i) => {
         if (k === 0 && i > 0) return
-        if (k === 3 && f === 'pf3' && i === 3) return            // um esquecimento de saída
-        const vira = f === 'pf2' && i === 3                         // saída depois da meia-noite
-        const dia = vira ? new Date(new Date(d).getTime() + 864e5).toISOString().slice(0, 10) : d
-        const jitter = ((k * 7 + i * 3) % 9) - 4
+        if (k === 3 && f.id === 'pf3' && i === 3) return               // um esquecimento de saída
+        const vira = fds && i === 3
+        const dia = vira ? new Date(new Date(`${d}T12:00:00Z`).getTime() + 864e5).toISOString().slice(0, 10) : d
+        let jitter = ((k * 7 + i * 3 + f.ordem) % 9) - 4
+        if (f.id === 'pf2' && i === 0 && k % 3 === 0) jitter += 22       // atrasos do Bruno
+        if (f.id === 'pf3' && i === 3 && k % 4 === 1) jitter += 35       // horas extras da Carla
         const ts = new Date(new Date(`${dia}T${h}:00-03:00`).getTime() + jitter * 60000).toISOString()
-        marcacoes.push({ id: `${f}-${k}-${i}`, funcionario_id: f, tipo: tipos[i], ts, turno_dia: d, origem: 'app', distancia_m: 10 + ((k + i) % 40), lat: -23.5, lng: -46.6 })
+        marcacoes.push({ id: `${f.id}-${k}-${i}`, funcionario_id: f.id, tipo: tipos[i], ts, turno_dia: d, origem: 'app', distancia_m: 10 + ((k + i) % 40), lat: -23.5, lng: -46.6 })
       })
     }
   }
-  _pontoDemo = { funcionarios, marcacoes, ajustes: [], comPin: new Set(['pf1', 'pf2']), config: { id: 1, loja_lat: -23.5, loja_lng: -46.6, raio_m: 150 } }
+  _pontoDemo = { funcionarios, marcacoes, escala, justificativas: [], ajustes: [], comPin: new Set(['pf1', 'pf2']), config: { id: 1, loja_lat: -23.5, loja_lng: -46.6, raio_m: 150, tolerancia_min: 10, faltas_desde: new Date(Date.now() - 3 * 3600e3 - 10 * 864e5).toISOString().slice(0, 10) } }
   return _pontoDemo
 }
 

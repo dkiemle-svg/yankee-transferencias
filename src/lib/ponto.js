@@ -133,7 +133,7 @@ function alertasDoTurno(t, p, tol) {
 
 // Compara batidas com a escala. Devolve ocorrências por funcionário/dia e um resumo por pessoa.
 // Falta só é apontada para quem tem folgas configuradas (folgas != null), em dias antes de hoje.
-export function analisar({ turnos, funcionarios, escala, justificativas = [], de, ate, tolerancia = 10, hoje }) {
+export function analisar({ turnos, funcionarios, escala, justificativas = [], de, ate, tolerancia = 10, hoje, faltasDesde = null }) {
   const dias = new Map()
   const porPessoa = {}
   const just = new Map(justificativas.map((j) => [`${j.funcionario_id}|${j.dia}`, j]))
@@ -161,7 +161,7 @@ export function analisar({ turnos, funcionarios, escala, justificativas = [], de
       if (j) { dias.set(k, { funcionario_id: f.id, dia: d, turno: null, previsto: p, justificativa: j, folga, alertas: [] }); r.justificadas += 1; continue }
       if (!Array.isArray(f.folgas) || !f.ativo) continue
       if (folga) { dias.set(k, { funcionario_id: f.id, dia: d, turno: null, previsto: p, justificativa: null, folga: true, alertas: [] }); continue }
-      if (!p) continue
+      if (!p || (faltasDesde && d < faltasDesde)) continue
       dias.set(k, { funcionario_id: f.id, dia: d, turno: null, previsto: p, justificativa: null, folga: false, alertas: [{ tipo: 'falta', min: 0 }] })
       r.faltas += 1
     }

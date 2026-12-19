@@ -6,6 +6,7 @@ do $$ begin
   if (select entrada from ponto_escala where dia_semana = 5) <> '15:30' or (select saida from ponto_escala where dia_semana = 6) <> '00:30' then raise exception 'escala sex/sab'; end if;
   if (select intervalo_inicio from ponto_escala where dia_semana = 0) <> '16:00' or (select intervalo_inicio from ponto_escala where dia_semana = 5) is not null then raise exception 'escala intervalo'; end if;
   if (select tolerancia_min from ponto_config where id = 1) <> 10 then raise exception 'tolerancia'; end if;
+  if (select faltas_desde from ponto_config where id = 1) is null then raise exception 'faltas_desde'; end if;
 end $$;
 -- e2 justificativa: uma por funcionário e dia; gestor grava
 insert into ponto_justificativas (funcionario_id, dia, tipo, obs, por) values ('10000000-0000-0000-0000-000000000001', '2026-12-10', 'atestado', 'médico', auth.uid());

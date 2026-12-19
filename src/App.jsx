@@ -63,10 +63,11 @@ export const PANELS = [
   {
     // restricted: só quem tem 'ponto' em access (Daniel e Raquel); ser master não basta
     key: 'ponto', name: 'Ponto', icon: Clock, owner: 'Raquel · Administrativo', restricted: true,
-    desc: 'Ponto da equipe: quem está na loja, horas, adicional noturno, correções, PINs e local da loja.',
+    desc: 'Ponto da equipe: dia a dia, ficha por funcionário, horas, adicional noturno, atrasos e faltas contra a escala, justificativas, PINs e local da loja.',
     tabs: [
       { id: 'ponto-dias', label: 'Dias', icon: CalendarClock },
       { id: 'ponto-horas', label: 'Horas', icon: Timer },
+      { id: 'ponto-analise', label: 'Análise', icon: ChartBarBig },
       { id: 'ponto-equipe', label: 'Equipe', icon: UsersRound },
     ],
   },

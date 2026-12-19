@@ -6,7 +6,7 @@ Página inicial com os **painéis** da Yankee. Cada painel tem um responsável e
 |---|---|---|
 | **Transferências** | Raquel · Administrativo | Envios da Yankee para os HubFood (detalhes abaixo) |
 | **Financeiro** | Daniel · Direção | Contas a pagar do dia (3LM + manuais + custos fixos) com marcar como pago, vendas e meta do mês com quanto falta, DRE gerencial com legado e BV abaixo do EBITDA, custos fixos recorrentes. Só aparece para quem for liberado nele (ser master não basta) |
-| **Ponto** | Raquel · Administrativo | Hoje (quem está na loja), horas por pessoa, adicional noturno (22h–5h, hora de 52min30s), pendências, correção de marcações com motivo e histórico, exportação Excel, PINs, equipe e local da loja. Só quem tiver `ponto` liberado (hoje Daniel e Raquel); ser master não basta |
+| **Ponto** | Raquel · Administrativo | Dias (quem está na loja, por data, com ficha dia a dia de cada funcionário e botão Justificar), Análise (atrasos, saídas antecipadas, horas extras, intervalo fora e faltas contra a escala da loja), horas por pessoa, adicional noturno (22h–5h, hora de 52min30s), pendências, correção de marcações com motivo e histórico, exportação Excel, PINs, equipe e local da loja. Só quem tiver `ponto` liberado (hoje Daniel e Raquel); ser master não basta |
 | **Nutrição** | Rebeca · Nutricionista | Relatórios das visitas técnicas (texto + fotos), pontos positivos/negativos por funcionário, ações com resposta e prazo, relatório semanal para a equipe (WhatsApp/PDF), ranking e meta de bônus |
 
 ### Painel Transferências
@@ -42,7 +42,8 @@ As regras são aplicadas no próprio banco (Row Level Security), não só na tel
 - Só registra com a **localização ligada e dentro do raio da loja** (padrão 150 m). Sem localização, com sinal fraco (>200 m de precisão) ou longe, a batida é recusada. Serviço externo: o gestor inclui a marcação no painel, com motivo.
 - 5 PINs errados em 15 min bloqueiam aquele funcionário por 15 min; trocar o PIN desbloqueia.
 - Antes de usar: no painel Ponto → Equipe, definir o PIN de cada um e, pelo celular dentro da loja, tocar em "Usar minha localização atual".
-- Banco: `supabase/painel_ponto.sql`; testes locais com `bash scripts/test_ponto_sql.sh` (Postgres 16) e `npm test`.
+- Escala da loja, tolerância, "contar faltas a partir de" e folgas fixas de cada um ficam em Ponto → Equipe. Sem folga cadastrada, a pessoa não recebe alerta de falta.
+- Banco: `supabase/painel_ponto.sql` e `supabase/ponto_escala.sql`; testes locais com `bash scripts/test_ponto_sql.sh` (Postgres 16) e `npm test`.
 
 ## Onde está publicado
 

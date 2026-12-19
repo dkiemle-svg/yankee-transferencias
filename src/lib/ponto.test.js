@@ -96,3 +96,8 @@ test('dia justificado com batida: alertas aparecem mas não contam', () => {
   assert.deepEqual(alertas(r, '2026-12-17'), ['atraso:60'])
   assert.equal(r.porPessoa[F].atrasos, 0)
 })
+
+test('faltas só contam a partir da data de início', () => {
+  const r = analisar({ turnos: [], funcionarios: FUNC, escala: ESC, justificativas: [], de: '2026-12-13', ate: '2026-12-20', hoje: '2026-12-23', faltasDesde: '2026-12-20' })
+  assert.equal(r.porPessoa[F].faltas, 1)   // só o dia 20
+})

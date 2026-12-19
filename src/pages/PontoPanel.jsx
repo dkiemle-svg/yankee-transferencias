@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Clock, Coffee, LogOut, UserX, MapPin, Pencil, Plus, Download, KeyRound, Trash2, History, LocateFixed, AlertTriangle, Moon, Users, Timer, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Clock, Coffee, LogOut, UserX, MapPin, Pencil, Plus, Download, KeyRound, Trash2, History, LocateFixed, AlertTriangle, Moon, Users, Timer, ChevronLeft, ChevronRight, FileCheck2, CalendarX2, TrendingUp, CalendarRange, Save } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { Modal, useToast, useConfirm, DateRangePicker } from '../components/ui.jsx'
 import { presetRange, dateBR } from '../lib/format.js'
-import { TIPOS, TIPO_LABEL, montarTurnos, totais, fmtHoras, hhmm, diaLocal } from '../lib/ponto.js'
+import { TIPOS, TIPO_LABEL, montarTurnos, totais, fmtHoras, hhmm, diaLocal, analisar, textoAlerta, JUSTIFICATIVAS, DIAS_SEMANA, DIAS_CURTOS, diaSemana } from '../lib/ponto.js'
 
 const PAGINA_PONTO = () => new URL('ponto.html', window.location.href.split('#')[0]).href
 const mapa = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`
@@ -33,7 +33,10 @@ export default function PontoPanel({ store, tab }) {
 
   const turnos = useMemo(() => (dados ? montarTurnos(dados.marcacoes, agora) : []), [dados, agora])
   const nomes = useMemo(() => Object.fromEntries((dados?.funcionarios || []).map((f) => [f.id, f.nome])), [dados])
-  const ctx = { dados, turnos, nomes, carregar, toast, periodo, setPeriodo, hoje, agora, store, dia, setDia }
+  const [ficha, setFicha] = useState(null)        // id do funcionário
+  const [justif, setJustif] = useState(null)      // { funcionario_id, dia, j }
+  const analise = useCallback((de, ate) => analisar({ turnos, funcionarios: dados?.funcionarios || [], escala: dados?.escala || [], justificativas: dados?.justificativas || [], de, ate, tolerancia: dados?.config?.tolerancia_min ?? 10, hoje, faltasDesde: dados?.config?.faltas_desde || null }), [turnos, dados, hoje])
+  const ctx = { dados, turnos, nomes, carregar, toast, periodo, setPeriodo, hoje, agora, store, dia, setDia, analise, abrirFicha: setFicha, justificar: setJustif }
 
   if (erro) return <div className="err">{erro}</div>
   if (!dados) return <div className="center-screen"><div><div className="spinner" />Carregando…</div></div>
@@ -41,33 +44,57 @@ export default function PontoPanel({ store, tab }) {
     <>
       {(tab === 'ponto-dias' || tab === 'ponto-hoje') && <Dias ctx={ctx} />}
       {tab === 'ponto-horas' && <Horas ctx={ctx} />}
+      {tab === 'ponto-analise' && <Analise ctx={ctx} />}
       {tab === 'ponto-equipe' && <Equipe ctx={ctx} />}
+      {ficha && <Ficha ctx={ctx} fid={ficha} onClose={() => setFicha(null)} />}
+      {justif && <Justificar ctx={ctx} alvo={justif} onClose={() => setJustif(null)} />}
     </>
   )
 }
 
 // ---------------- Dias ----------------
+const linhaHoras = (t) => [
+  `Entrada ${hhmm(t.entrada.ts)}`,
+  t.intervalo_inicio && `intervalo ${hhmm(t.intervalo_inicio.ts)}–${t.intervalo_fim ? hhmm(t.intervalo_fim.ts) : '?'}`,
+  t.saida && `saída ${hhmm(t.saida.ts)}`,
+].filter(Boolean).join(' · ')
+
+function Ocorrencias({ oc, t }) {
+  if (!oc && !t) return null
+  return (
+    <span className="ponto-ocs">
+      {oc?.justificativa && <span className="pill good" title={oc.justificativa.obs || ''}>{JUSTIFICATIVAS[oc.justificativa.tipo]}</span>}
+      {oc?.folga && !oc?.turno && !oc?.justificativa && <span className="pill">Folga</span>}
+      {oc?.alertas.map((a) => <span key={a.tipo} className={`pill ${oc.justificativa ? '' : a.tipo === 'hora_extra' ? '' : 'warn'}`}>{textoAlerta(a)}</span>)}
+      {t?.pendencias.map((p) => <span key={p} className="pill warn">{p}</span>)}
+    </span>
+  )
+}
+
 function Dias({ ctx }) {
-  const { dados, turnos, hoje, dia, setDia } = ctx
+  const { dados, turnos, hoje, dia, setDia, analise, abrirFicha, justificar } = ctx
   const ehHoje = dia === hoje
+  const an = analise(dia, dia)
   const ativos = dados.funcionarios.filter((f) => f.ativo || turnos.some((t) => t.funcionario_id === f.id && t.turno_dia === dia))
-  const linhaHoras = (t) => [
-    `Entrada ${hhmm(t.entrada.ts)}`,
-    t.intervalo_inicio && `intervalo ${hhmm(t.intervalo_inicio.ts)}–${t.intervalo_fim ? hhmm(t.intervalo_fim.ts) : '?'}`,
-    t.saida && `saída ${hhmm(t.saida.ts)}`,
-  ].filter(Boolean).join(' · ')
   const estado = (f) => {
     const t = turnos.filter((x) => x.funcionario_id === f.id && (x.turno_dia === dia || (ehHoje && x.aberto))).pop()
-    if (!t || !t.entrada) return { k: 'fora', label: ehHoje ? 'Não bateu hoje' : 'Não bateu', icon: UserX, cls: '' }
-    if (t.aberto && !t.saida) {
-      if (t.intervalo_inicio && !t.intervalo_fim) return { k: 'int', label: `No intervalo desde ${hhmm(t.intervalo_inicio.ts)}`, sub: linhaHoras(t), icon: Coffee, cls: 'warn' }
-      return { k: 'turno', label: `Em turno desde ${hhmm(t.entrada.ts)}`, sub: `${linhaHoras(t)} · ${fmtHoras(t.trabalhadoMin)} até agora`, icon: Clock, cls: 'good' }
+    const oc = an.dias.get(`${f.id}|${dia}`)
+    if (!t || !t.entrada) {
+      if (oc?.justificativa) return { k: 'just', label: JUSTIFICATIVAS[oc.justificativa.tipo], sub: oc.justificativa.obs, icon: FileCheck2, cls: 'good', oc }
+      if (oc?.folga) return { k: 'folga', label: 'Folga', icon: CalendarX2, cls: '', oc }
+      if (oc?.alertas.length) return { k: 'falta', label: 'Falta', icon: UserX, cls: 'danger', oc }
+      return { k: 'fora', label: ehHoje ? 'Não bateu hoje' : 'Não bateu', icon: UserX, cls: '', oc }
     }
-    if (t.pendencias.length) return { k: 'pend', label: `Pendência: ${t.pendencias.join(', ')}`, sub: linhaHoras(t), icon: AlertTriangle, cls: 'warn' }
-    return { k: 'saiu', label: `${fmtHoras(t.trabalhadoMin)} trabalhadas${t.noturnoMin ? ` · ${fmtHoras(t.noturnoReduzidoMin)} noturno` : ''}`, sub: linhaHoras(t), icon: LogOut, cls: '' }
+    if (t.aberto && !t.saida) {
+      if (t.intervalo_inicio && !t.intervalo_fim) return { k: 'int', label: `No intervalo desde ${hhmm(t.intervalo_inicio.ts)}`, sub: linhaHoras(t), icon: Coffee, cls: 'warn', oc, t }
+      return { k: 'turno', label: `Em turno desde ${hhmm(t.entrada.ts)}`, sub: `${linhaHoras(t)} · ${fmtHoras(t.trabalhadoMin)} até agora`, icon: Clock, cls: 'good', oc, t }
+    }
+    if (t.pendencias.length) return { k: 'pend', label: 'Turno com pendência', sub: linhaHoras(t), icon: AlertTriangle, cls: 'warn', oc, t }
+    return { k: 'saiu', label: `${fmtHoras(t.trabalhadoMin)} trabalhadas${t.noturnoMin ? ` · ${fmtHoras(t.noturnoReduzidoMin)} noturno` : ''}`, sub: linhaHoras(t), icon: LogOut, cls: '', oc, t }
   }
   const lista = ativos.map((f) => ({ f, e: estado(f) }))
   const conta = (...k) => lista.filter((x) => k.includes(x.e.k)).length
+  const comAlerta = lista.filter((x) => x.e.oc?.alertas.length && !x.e.oc.justificativa).length
   const horasDia = totais(turnos.filter((t) => t.turno_dia === dia))
   return (
     <>
@@ -85,24 +112,170 @@ function Dias({ ctx }) {
         </> : <>
           <div className="card kpi"><small><Users />Trabalharam</small><div className="val">{conta('saiu', 'pend', 'turno', 'int')}</div></div>
           <div className="card kpi"><small><Timer />Horas no dia</small><div className="val">{fmtHoras(horasDia.trabalhadoMin)}</div></div>
-          <div className="card kpi"><small><AlertTriangle />Pendências</small><div className="val">{conta('pend')}</div></div>
+          <div className="card kpi"><small><UserX />Faltas</small><div className="val">{conta('falta')}</div></div>
         </>}
-        <div className="card kpi"><small><UserX />Não bateram</small><div className="val">{conta('fora')}</div></div>
+        <div className="card kpi"><small><AlertTriangle />Fora do horário</small><div className="val">{comAlerta}</div><div className="sub">tolerância de {dados.config?.tolerancia_min ?? 10} min</div></div>
       </div>
       <div className="card">
-        <div className="card-head"><div><h3>{ehHoje ? 'Hoje, ' : ''}{dateBR(dia)}</h3><p>{ehHoje ? 'Atualiza sozinho a cada minuto. ' : 'Para corrigir uma marcação, use a aba Horas. '}Página da equipe: <a className="link" href={PAGINA_PONTO()} target="_blank" rel="noreferrer">{PAGINA_PONTO()}</a></p></div></div>
+        <div className="card-head"><div><h3>{ehHoje ? 'Hoje, ' : ''}{DIAS_SEMANA[diaSemana(dia)]}, {dateBR(dia)}</h3><p>Clique em um funcionário para ver a ficha dele, dia a dia. {ehHoje ? 'Atualiza sozinho a cada minuto.' : ''}</p></div></div>
         <div className="ponto-hoje">
           {lista.map(({ f, e }) => {
             const I = e.icon
+            const podeJustificar = !e.t || e.oc?.alertas.length || e.oc?.justificativa
             return (
-              <div key={f.id} className={`ponto-pessoa ${e.k}`}>
+              <div key={f.id} className={`ponto-pessoa ${e.k} clickable`} onClick={() => abrirFicha(f.id)} role="button" tabIndex={0} onKeyDown={(ev) => ev.key === 'Enter' && abrirFicha(f.id)}>
                 <span className={`pill ${e.cls}`}><I size={13} /></span>
-                <div><strong>{f.nome}</strong><div className="muted">{e.label}</div>{e.sub && <small className="muted">{e.sub}</small>}</div>
+                <div className="grow">
+                  <strong>{f.nome}</strong><div className="muted">{e.label}</div>{e.sub && <small className="muted">{e.sub}</small>}
+                  <Ocorrencias oc={e.oc && { ...e.oc, folga: false, justificativa: null, alertas: e.oc.alertas.filter((a) => a.tipo !== 'falta') }} t={null} />
+                  {podeJustificar && (
+                    <button className="btn sm ghost ponto-just" onClick={(ev) => { ev.stopPropagation(); justificar({ funcionario_id: f.id, dia, j: e.oc?.justificativa }) }}>
+                      <FileCheck2 size={13} />{e.oc?.justificativa ? 'Editar justificativa' : 'Justificar'}
+                    </button>
+                  )}
+                </div>
               </div>
             )
           })}
           {!lista.length && <div className="empty">Nenhum funcionário ativo. Cadastre a equipe na aba Equipe.</div>}
         </div>
+        <p className="hint" style={{ padding: '0 18px 16px', margin: 0 }}>Página da equipe: <a className="link" href={PAGINA_PONTO()} target="_blank" rel="noreferrer">{PAGINA_PONTO()}</a></p>
+      </div>
+    </>
+  )
+}
+
+// ---------------- Ficha do funcionário ----------------
+function Ficha({ ctx, fid, onClose }) {
+  const { dados, turnos, nomes, periodo, setPeriodo, hoje, analise, justificar } = ctx
+  const f = dados.funcionarios.find((x) => x.id === fid)
+  const de = periodo.de || somaDia(hoje, -30)
+  const ate = periodo.ate && periodo.ate < hoje ? periodo.ate : hoje
+  const an = analise(de, ate)
+  const r = an.porPessoa[fid] || {}
+  const meus = turnos.filter((t) => t.funcionario_id === fid && t.turno_dia >= de && t.turno_dia <= ate)
+  const tot = totais(meus)
+  const linhas = []
+  for (let d = ate; d >= de; d = somaDia(d, -1)) linhas.push(d)
+  const marcado = (oc, k) => {
+    const tipo = { entrada: 'atraso', saida: oc?.alertas.some((a) => a.tipo === 'hora_extra') ? 'hora_extra' : 'saida_antecipada', intervalo_inicio: 'intervalo', intervalo_fim: 'intervalo' }[k]
+    return oc?.alertas.some((a) => a.tipo === tipo) ? (tipo === 'hora_extra' ? 'ponto-t-info' : 'ponto-t-warn') : ''
+  }
+  return (
+    <Modal wide title={`Ficha de ${nomes[fid] || ''}`} onClose={onClose}>
+      <div className="filters" style={{ padding: '0 0 10px' }}>
+        <DateRangePicker from={periodo.de} to={periodo.ate} onChange={(a, b) => setPeriodo({ de: a, ate: b })} />
+      </div>
+      <div className="ponto-ficha-resumo">
+        <div><small>Horas</small><strong>{fmtHoras(tot.trabalhadoMin)}</strong></div>
+        <div><small>Dias trabalhados</small><strong>{tot.dias}</strong></div>
+        <div><small>Atrasos</small><strong>{r.atrasos || 0}{r.atrasoMin ? <em> · {fmtHoras(r.atrasoMin)}</em> : null}</strong></div>
+        <div><small>Saídas antecipadas</small><strong>{r.saidas || 0}</strong></div>
+        <div><small>Horas extras</small><strong>{fmtHoras(r.extraMin || 0)}</strong></div>
+        <div><small>Faltas</small><strong>{Array.isArray(f?.folgas) ? r.faltas || 0 : '—'}</strong></div>
+      </div>
+      {!Array.isArray(f?.folgas) && <p className="hint">Folgas de {f?.nome} ainda não cadastradas (aba Equipe): por isso as faltas não são apontadas.</p>}
+      <div className="table-wrap"><table className="data ponto-dias">
+        <thead><tr><th>Dia</th>{TIPOS.map((t) => <th key={t}>{TIPO_LABEL[t]}</th>)}<th className="num">Horas</th><th>Ocorrências</th><th /></tr></thead>
+        <tbody>{linhas.map((d) => {
+          const t = meus.find((x) => x.turno_dia === d)
+          const oc = an.dias.get(`${fid}|${d}`)
+          return (
+            <tr key={d} className={!t && !oc ? 'ponto-vazio' : ''}>
+              <td><strong>{dateBR(d).slice(0, 5)}</strong> <span className="muted">{DIAS_CURTOS[diaSemana(d)]}</span></td>
+              {TIPOS.map((k) => <td key={k} className={marcado(oc, k)}>{t?.[k] ? hhmm(t[k].ts) : <span className="muted">—</span>}</td>)}
+              <td className="num">{t ? fmtHoras(t.trabalhadoMin) : ''}</td>
+              <td><Ocorrencias oc={oc} t={t} />{t?.aberto && <span className="pill good">em andamento</span>}</td>
+              <td className="num">{(oc?.justificativa || oc?.alertas.length || (!t && d < hoje)) ? (
+                <button className="btn sm ghost" onClick={() => justificar({ funcionario_id: fid, dia: d, j: oc?.justificativa })}><FileCheck2 size={13} />{oc?.justificativa ? 'Editar' : 'Justificar'}</button>
+              ) : null}</td>
+            </tr>
+          )
+        })}</tbody>
+      </table></div>
+      <p className="hint">Em laranja: fora do horário da escala (tolerância de {dados.config?.tolerancia_min ?? 10} min). Sublinhado: hora extra. Faltas contam a partir de {dados.config?.faltas_desde ? dateBR(dados.config.faltas_desde) : 'sempre'}. Para corrigir um horário, use a aba Horas.</p>
+    </Modal>
+  )
+}
+
+function Justificar({ ctx, alvo, onClose }) {
+  const { nomes, carregar, toast } = ctx
+  const [tipo, setTipo] = useState(alvo.j?.tipo || 'falta_justificada')
+  const [obs, setObs] = useState(alvo.j?.obs || '')
+  const salvar = async (e) => {
+    e.preventDefault()
+    try { await api.pontoJustificar({ funcionario_id: alvo.funcionario_id, dia: alvo.dia, tipo, obs }); toast('Justificativa salva.'); await carregar(); onClose() } catch (e2) { toast(e2.message, 'error') }
+  }
+  const remover = async () => { try { await api.pontoRemoverJustificativa(alvo.j.id); toast('Justificativa removida.'); await carregar(); onClose() } catch (e2) { toast(e2.message, 'error') } }
+  return (
+    <Modal title={`Justificar · ${nomes[alvo.funcionario_id]} · ${dateBR(alvo.dia)}`} onClose={onClose}
+      footer={<>{alvo.j && <button className="btn danger" type="button" onClick={remover}><Trash2 />Remover</button>}<div className="spacer" /><button className="btn" type="button" onClick={onClose}>Cancelar</button><button className="btn primary" form="pj">Salvar</button></>}>
+      <form id="pj" onSubmit={salvar} className="stack">
+        <label className="field"><span>Tipo</span>
+          <select className="select" value={tipo} onChange={(e) => setTipo(e.target.value)}>{Object.entries(JUSTIFICATIVAS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        </label>
+        <label className="field"><span>Observação (opcional)</span><input className="input" value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: atestado de 1 dia, foi ao banco" /></label>
+        <p className="hint" style={{ margin: 0 }}>Dia justificado não conta como falta nem como atraso na análise.</p>
+      </form>
+    </Modal>
+  )
+}
+
+// ---------------- Análise ----------------
+function Analise({ ctx }) {
+  const { dados, periodo, setPeriodo, hoje, analise, abrirFicha, nomes } = ctx
+  const de = periodo.de || somaDia(hoje, -30)
+  const ate = periodo.ate || hoje
+  const an = analise(de, ate)
+  const pessoas = dados.funcionarios.filter((f) => f.ativo || an.porPessoa[f.id]?.dias).map((f) => ({ f, r: an.porPessoa[f.id] }))
+  const peso = (r) => r.faltas * 4 + r.atrasos * 2 + r.saidas * 2 + r.intervalos
+  pessoas.sort((a, b) => peso(b.r) - peso(a.r) || b.r.atrasoMin - a.r.atrasoMin)
+  const soma = (k) => pessoas.reduce((s, x) => s + (x.r[k] || 0), 0)
+  const ocs = [...an.dias.values()].filter((o) => o.alertas.length && !o.justificativa).sort((a, b) => (a.dia < b.dia ? 1 : -1))
+  const semFolga = pessoas.filter((x) => !Array.isArray(x.f.folgas)).map((x) => x.f.nome)
+  return (
+    <>
+      <div className="filters" style={{ padding: '0 0 12px' }}>
+        <DateRangePicker from={periodo.de} to={periodo.ate} onChange={(a, b) => setPeriodo({ de: a, ate: b })} />
+        <div className="grow" /><span className="hint">Tolerância: {dados.config?.tolerancia_min ?? 10} min (aba Equipe)</span>
+      </div>
+      <div className="kpis">
+        <div className="card kpi"><small><Clock />Atrasos</small><div className="val">{soma('atrasos')}</div><div className="sub">{fmtHoras(soma('atrasoMin'))} somados</div></div>
+        <div className="card kpi"><small><LogOut />Saídas antecipadas</small><div className="val">{soma('saidas')}</div><div className="sub">{fmtHoras(soma('saidaMin'))} somados</div></div>
+        <div className="card kpi"><small><TrendingUp />Horas extras</small><div className="val">{fmtHoras(soma('extraMin'))}</div><div className="sub">em {soma('extras')} dias</div></div>
+        <div className="card kpi"><small><UserX />Faltas sem justificativa</small><div className="val">{soma('faltas')}</div><div className="sub">{soma('justificadas')} dias justificados</div></div>
+      </div>
+      {semFolga.length > 0 && <div className="ponto-aviso" style={{ marginBottom: 12 }}>Faltas desligadas para quem ainda não tem folga cadastrada: {semFolga.join(', ')}. Cadastre em Equipe → Folgas.</div>}
+      <div className="card">
+        <div className="card-head"><div><h3>Quem mais foge da escala</h3><p>Ordenado por faltas, atrasos e saídas antecipadas. Clique para abrir a ficha.</p></div></div>
+        <div className="table-wrap"><table className="data">
+          <thead><tr><th>Funcionário</th><th className="num">Dias</th><th className="num">Atrasos</th><th className="num hide-sm">Min. atraso</th><th className="num">Saídas antec.</th><th className="num hide-sm">Horas extras</th><th className="num hide-sm">Intervalo fora</th><th className="num">Faltas</th><th className="num hide-sm">Justificados</th></tr></thead>
+          <tbody>{pessoas.map(({ f, r }) => (
+            <tr key={f.id} className="clickable" onClick={() => abrirFicha(f.id)}>
+              <td><strong>{f.nome}</strong></td><td className="num">{r.dias}</td>
+              <td className="num">{r.atrasos ? <span className="pill warn">{r.atrasos}</span> : '—'}</td><td className="num hide-sm">{r.atrasoMin ? fmtHoras(r.atrasoMin) : '—'}</td>
+              <td className="num">{r.saidas ? <span className="pill warn">{r.saidas}</span> : '—'}</td><td className="num hide-sm">{r.extraMin ? fmtHoras(r.extraMin) : '—'}</td>
+              <td className="num hide-sm">{r.intervalos || '—'}</td>
+              <td className="num">{!Array.isArray(f.folgas) ? <span className="muted" title="Folgas não cadastradas">n/d</span> : r.faltas ? <span className="pill danger">{r.faltas}</span> : '—'}</td>
+              <td className="num hide-sm">{r.justificadas || '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      </div>
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="card-head"><div><h3>Ocorrências sem justificativa</h3><p>{ocs.length ? `${ocs.length} no período` : 'Nenhuma no período.'}</p></div></div>
+        {ocs.length > 0 && <div className="table-wrap"><table className="data">
+          <thead><tr><th>Dia</th><th>Funcionário</th><th>Ocorrências</th><th className="hide-sm">Batidas</th><th /></tr></thead>
+          <tbody>{ocs.slice(0, 200).map((o) => (
+            <tr key={`${o.funcionario_id}${o.dia}`}>
+              <td>{dateBR(o.dia).slice(0, 5)} <span className="muted">{DIAS_CURTOS[diaSemana(o.dia)]}</span></td>
+              <td><a className="link" onClick={() => abrirFicha(o.funcionario_id)}>{nomes[o.funcionario_id]}</a></td>
+              <td><Ocorrencias oc={o} t={null} /></td>
+              <td className="hide-sm muted">{o.turno?.entrada ? linhaHoras(o.turno) : 'sem batida'}</td>
+              <td className="num"><button className="btn sm ghost" onClick={() => ctx.justificar({ funcionario_id: o.funcionario_id, dia: o.dia, j: null })}><FileCheck2 size={13} />Justificar</button></td>
+            </tr>
+          ))}</tbody>
+        </table></div>}
       </div>
     </>
   )
@@ -281,6 +454,7 @@ function Equipe({ ctx }) {
   const confirm = useConfirm()
   const [pin, setPin] = useState(null)
   const [nome, setNome] = useState(null)   // { id?, nome }
+  const [folgas, setFolgas] = useState(null)
   const salvarFunc = async (f, patch) => { try { await api.pontoSalvarFuncionario({ ...f, ...patch }); await carregar() } catch (e) { toast(e.message, 'error') } }
   const excluir = async (f) => {
     if (!(await confirm({ title: 'Excluir funcionário', message: `Excluir ${f.nome}? Só é possível se ainda não houver marcações; senão, desative.`, ok: 'Excluir', danger: true }))) return
@@ -294,11 +468,12 @@ function Equipe({ ctx }) {
           <button className="btn sm primary" onClick={() => setNome({ nome: '' })}><Plus />Incluir funcionário</button>
         </div>
         <div className="table-wrap"><table className="data">
-          <thead><tr><th>Nome</th><th>PIN</th><th>Situação</th><th /></tr></thead>
+          <thead><tr><th>Nome</th><th>PIN</th><th>Folgas</th><th>Situação</th><th /></tr></thead>
           <tbody>{dados.funcionarios.map((f) => (
             <tr key={f.id}>
               <td><strong>{f.nome}</strong></td>
               <td>{dados.comPin.has(f.id) ? <span className="pill good">definido</span> : <span className="pill warn">sem PIN</span>}</td>
+              <td><button className="btn sm ghost" onClick={() => setFolgas(f)}><CalendarRange size={13} />{Array.isArray(f.folgas) ? (f.folgas.length ? f.folgas.slice().sort().map((d) => DIAS_CURTOS[d]).join(', ') : 'sem folga fixa') : <span className="muted">não cadastrada</span>}</button></td>
               <td><span className={`pill ${f.ativo ? 'good' : ''}`}>{f.ativo ? 'ativo' : 'inativo'}</span></td>
               <td className="num" style={{ whiteSpace: 'nowrap' }}>
                 <button className="btn sm" onClick={() => setPin(f)}><KeyRound />{dados.comPin.has(f.id) ? 'Trocar PIN' : 'Definir PIN'}</button>{' '}
@@ -308,13 +483,78 @@ function Equipe({ ctx }) {
               </td>
             </tr>
           ))}
-          {!dados.funcionarios.length && <tr><td colSpan={4} className="empty"><Users /><div>Nenhum funcionário cadastrado.</div></td></tr>}</tbody>
+          {!dados.funcionarios.length && <tr><td colSpan={5} className="empty"><Users /><div>Nenhum funcionário cadastrado.</div></td></tr>}</tbody>
         </table></div>
       </div>
+      <EscalaLoja ctx={ctx} />
       <LocalLoja ctx={ctx} />
+      {folgas && <FolgasModal f={folgas} ctx={ctx} onClose={() => setFolgas(null)} />}
       {pin && <DefinirPin f={pin} onClose={() => setPin(null)} ctx={ctx} />}
       {nome && <NomeModal f={nome} onClose={() => setNome(null)} onSave={async (n) => { await salvarFunc(nome, { nome: n, ordem: nome.ordem ?? dados.funcionarios.length + 1 }); setNome(null) }} />}
     </>
+  )
+}
+
+function FolgasModal({ f, ctx, onClose }) {
+  const [sel, setSel] = useState(Array.isArray(f.folgas) ? f.folgas : [])
+  const toggle = (d) => setSel((v) => (v.includes(d) ? v.filter((x) => x !== d) : [...v, d]))
+  const salvar = async (valor) => { try { await api.pontoSalvarFolgas(f.id, valor); ctx.toast('Folgas salvas.'); await ctx.carregar(); onClose() } catch (e) { ctx.toast(e.message, 'error') } }
+  return (
+    <Modal title={`Folgas de ${f.nome}`} onClose={onClose}
+      footer={<>{Array.isArray(f.folgas) && <button className="btn" onClick={() => salvar(null)}>Limpar (desligar faltas)</button>}<div className="spacer" /><button className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" onClick={() => salvar(sel)}>Salvar</button></>}>
+      <p className="hint" style={{ marginTop: 0 }}>Marque os dias fixos de folga. Com as folgas cadastradas, todo dia de escala sem batida e sem justificativa conta como falta. Folga que muda de semana para semana: lance pelo botão Justificar → Folga.</p>
+      <div className="ponto-semana">{DIAS_SEMANA.map((n, d) => (
+        <label key={d} className={`ponto-dia-chk ${sel.includes(d) ? 'on' : ''}`}><input type="checkbox" checked={sel.includes(d)} onChange={() => toggle(d)} />{n}</label>
+      ))}</div>
+    </Modal>
+  )
+}
+
+function EscalaLoja({ ctx }) {
+  const { dados, carregar, toast } = ctx
+  const base = () => DIAS_SEMANA.map((_, d) => {
+    const e = dados.escala.find((x) => x.dia_semana === d) || {}
+    return { dia_semana: d, entrada: (e.entrada || '').slice(0, 5), saida: (e.saida || '').slice(0, 5), intervalo_inicio: (e.intervalo_inicio || '').slice(0, 5), intervalo_fim: (e.intervalo_fim || '').slice(0, 5), intervalo_max_min: e.intervalo_max_min ?? 60, fixo: !!e.intervalo_inicio }
+  })
+  const [linhas, setLinhas] = useState(base)
+  const [tol, setTol] = useState(dados.config?.tolerancia_min ?? 10)
+  const [desde, setDesde] = useState(dados.config?.faltas_desde || '')
+  const [mudou, setMudou] = useState(false)
+  const set = (d, patch) => { setLinhas((v) => v.map((l) => (l.dia_semana === d ? { ...l, ...patch } : l))); setMudou(true) }
+  const salvar = async () => {
+    for (const l of linhas) if (!l.entrada || !l.saida || (l.fixo && (!l.intervalo_inicio || !l.intervalo_fim))) return toast(`Preencha os horários de ${DIAS_SEMANA[l.dia_semana]}.`, 'error')
+    try {
+      await api.pontoSalvarEscala(linhas.map((l) => ({ dia_semana: l.dia_semana, entrada: l.entrada, saida: l.saida, intervalo_inicio: l.fixo ? l.intervalo_inicio : null, intervalo_fim: l.fixo ? l.intervalo_fim : null, intervalo_max_min: Number(l.intervalo_max_min) || 60 })))
+      await api.pontoSalvarConfig({ tolerancia_min: Number(tol) || 0, ...(desde ? { faltas_desde: desde } : {}) })
+      toast('Escala salva.'); setMudou(false); await carregar()
+    } catch (e) { toast(e.message, 'error') }
+  }
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <div className="card-head">
+        <div><h3>Escala da loja</h3><p>Base para os alertas de atraso, saída, hora extra, intervalo e falta. Saída menor que a entrada (ex.: 00:30) conta como dia seguinte.</p></div>
+        <button className="btn sm primary" onClick={salvar} disabled={!mudou}><Save />Salvar escala</button>
+      </div>
+      <div className="table-wrap"><table className="data">
+        <thead><tr><th>Dia</th><th>Entrada</th><th>Intervalo</th><th>Saída</th></tr></thead>
+        <tbody>{linhas.map((l) => (
+          <tr key={l.dia_semana}>
+            <td><strong>{DIAS_SEMANA[l.dia_semana]}</strong></td>
+            <td><input className="input" type="time" value={l.entrada} onChange={(e) => set(l.dia_semana, { entrada: e.target.value })} style={{ width: 124 }} /></td>
+            <td style={{ whiteSpace: 'nowrap' }}>
+              <select className="select" value={l.fixo ? 'fixo' : 'flex'} onChange={(e) => set(l.dia_semana, { fixo: e.target.value === 'fixo', intervalo_inicio: l.intervalo_inicio || '16:00', intervalo_fim: l.intervalo_fim || '17:00' })} style={{ width: 120 }}>
+                <option value="fixo">Coletivo</option><option value="flex">Flexível</option>
+              </select>{' '}
+              {l.fixo ? <><input className="input" type="time" value={l.intervalo_inicio} onChange={(e) => set(l.dia_semana, { intervalo_inicio: e.target.value })} style={{ width: 124 }} /> às <input className="input" type="time" value={l.intervalo_fim} onChange={(e) => set(l.dia_semana, { intervalo_fim: e.target.value })} style={{ width: 124 }} /></>
+                : <>até <input className="input" type="number" min={15} max={180} step={5} value={l.intervalo_max_min} onChange={(e) => set(l.dia_semana, { intervalo_max_min: e.target.value })} style={{ width: 70 }} /> min</>}
+            </td>
+            <td><input className="input" type="time" value={l.saida} onChange={(e) => set(l.dia_semana, { saida: e.target.value })} style={{ width: 124 }} /></td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <div className="filters fin-filters"><label className="fin-date">Tolerância (min) <input className="input" type="number" min={0} max={60} value={tol} onChange={(e) => { setTol(e.target.value); setMudou(true) }} style={{ width: 70 }} /></label><span className="hint">Diferenças até a tolerância não geram alerta.</span>
+        <label className="fin-date">Contar faltas a partir de <input className="input" type="date" value={desde} onChange={(e) => { setDesde(e.target.value); setMudou(true) }} style={{ width: 160 }} /></label></div>
+    </div>
   )
 }
 

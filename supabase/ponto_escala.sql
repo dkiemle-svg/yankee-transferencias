@@ -22,6 +22,8 @@ on conflict (dia_semana) do nothing;
 
 -- Tolerância (minutos) para atraso, saída antecipada, hora extra e intervalo
 alter table ponto_config add column if not exists tolerancia_min int not null default 10;
+-- Faltas só são apontadas a partir desta data (dias antes do ponto existir não contam)
+alter table ponto_config add column if not exists faltas_desde date not null default current_date;
 insert into ponto_config (id) values (1) on conflict (id) do nothing;
 
 -- Folgas fixas por funcionário (dias da semana). null = ainda não configurado:
@@ -52,4 +54,4 @@ create policy pj_all on ponto_justificativas for all to authenticated using (has
 -- Config (raio/tolerância) passa a ser editável direto pelo painel
 drop policy if exists pc_update on ponto_config;
 create policy pc_update on ponto_config for update to authenticated using (has_panel('ponto')) with check (has_panel('ponto'));
-grant update (tolerancia_min) on ponto_config to authenticated;
+grant update (tolerancia_min, faltas_desde) on ponto_config to authenticated;
