@@ -12,3 +12,5 @@ P="psql -q -X -v ON_ERROR_STOP=1 -h $D -p $PORT -U postgres -d postgres"
 $P -f supabase/tests/ponto_stub.sql >/dev/null
 $P -f supabase/painel_ponto.sql >/dev/null
 $P -f supabase/tests/ponto_test.sql
+$P -f supabase/ponto_escala.sql >/dev/null
+$P -f supabase/tests/ponto_escala_test.sql
