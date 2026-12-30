@@ -43,7 +43,8 @@ As regras são aplicadas no próprio banco (Row Level Security), não só na tel
 - 5 PINs errados em 15 min bloqueiam aquele funcionário por 15 min; trocar o PIN desbloqueia.
 - Antes de usar: no painel Ponto → Equipe, definir o PIN de cada um e, pelo celular dentro da loja, tocar em "Usar minha localização atual".
 - Escala da loja, tolerância, "contar faltas a partir de" e folgas fixas de cada um ficam em Ponto → Equipe. Sem folga cadastrada, a pessoa não recebe alerta de falta.
-- Banco: `supabase/painel_ponto.sql` e `supabase/ponto_escala.sql`; testes locais com `bash scripts/test_ponto_sql.sh` (Postgres 16) e `npm test`.
+- Fechamento (aba Fechamento): horas, adicional noturno, HE 50% (excedente da jornada da escala) e HE 100% (feriado do calendário de Recife ou folga), com exportação Excel para a contabilidade.
+- Banco: `supabase/painel_ponto.sql`, `supabase/ponto_escala.sql` e `supabase/ponto_feriados.sql`; testes locais com `bash scripts/test_ponto_sql.sh` (Postgres 16) e `npm test`.
 
 ## Onde está publicado
 
