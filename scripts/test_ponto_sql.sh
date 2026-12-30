@@ -14,3 +14,5 @@ $P -f supabase/painel_ponto.sql >/dev/null
 $P -f supabase/tests/ponto_test.sql
 $P -f supabase/ponto_escala.sql >/dev/null
 $P -f supabase/tests/ponto_escala_test.sql
+$P -f supabase/ponto_feriados.sql >/dev/null
+$P -f supabase/tests/ponto_feriados_test.sql

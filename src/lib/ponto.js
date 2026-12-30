@@ -170,3 +170,45 @@ export function analisar({ turnos, funcionarios, escala, justificativas = [], de
 }
 
 export const textoAlerta = (a) => (a.tipo === 'falta' ? 'Falta' : `${ALERTA_LABEL[a.tipo]} ${fmtHoras(a.min)}`)
+
+// ---------------- Fechamento para a contabilidade ----------------
+// Regra combinada (Daniel, 30/12/2026):
+//  - Feriado ativo do calendário ou dia de folga da pessoa: todas as horas trabalhadas = hora extra 100%.
+//  - Demais dias (domingo incluído): o que passar da jornada prevista na escala = hora extra 50%,
+//    só quando o excedente for maior que a tolerância (aí conta inteiro).
+//  - Adicional noturno: 22h–5h, hora reduzida de 52min30s.
+export function jornadaPrevistaMin(p) {
+  if (!p) return null
+  const intervalo = p.fixo ? (p.fi - p.ii) / MIN : p.maxIntervalo
+  return Math.round((p.saida - p.entrada) / MIN - intervalo)
+}
+
+export function fechamento({ turnos, funcionarios, escala, feriados = [], justificativas = [], de, ate, tolerancia = 10, hoje, faltasDesde = null }) {
+  const fer = new Map(feriados.filter((f) => f.ativo !== false).map((f) => [f.dia, f]))
+  const an = analisar({ turnos, funcionarios, escala, justificativas, de, ate, tolerancia, hoje, faltasDesde })
+  const out = {}
+  for (const f of funcionarios) {
+    const r = out[f.id] = { trabalhadoMin: 0, noturnoMin: 0, noturnoReduzidoMin: 0, he50Min: 0, he100Min: 0, dias: 0, feriadosTrabalhados: 0, folgasTrabalhadas: 0, faltas: an.porPessoa[f.id]?.faltas || 0, pendencias: 0, abertos: 0 }
+    for (const t of turnos) {
+      if (t.funcionario_id !== f.id || t.turno_dia < de || t.turno_dia > ate || !t.entrada) continue
+      if (t.aberto) { r.abertos += 1; continue }
+      if (t.pendencias.length) r.pendencias += 1
+      r.dias += 1
+      r.trabalhadoMin += t.trabalhadoMin; r.noturnoMin += t.noturnoMin; r.noturnoReduzidoMin += t.noturnoReduzidoMin
+      const folga = Array.isArray(f.folgas) && f.folgas.includes(diaSemana(t.turno_dia))
+      if (fer.has(t.turno_dia) || folga) {
+        r.he100Min += t.trabalhadoMin
+        if (fer.has(t.turno_dia)) r.feriadosTrabalhados += 1; else r.folgasTrabalhadas += 1
+        continue
+      }
+      const jornada = jornadaPrevistaMin(previsto(escala, t.turno_dia))
+      if (jornada == null) continue
+      const excesso = t.trabalhadoMin - jornada
+      if (excesso > tolerancia) r.he50Min += excesso
+    }
+  }
+  return out
+}
+
+// Horas em decimal com vírgula (ex.: 8,42), como muitos portais de folha pedem
+export const horasDecimais = (min) => (Math.round((min || 0) / 60 * 100) / 100).toFixed(2).replace('.', ',')

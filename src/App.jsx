@@ -68,6 +68,7 @@ export const PANELS = [
       { id: 'ponto-dias', label: 'Dias', icon: CalendarClock },
       { id: 'ponto-horas', label: 'Horas', icon: Timer },
       { id: 'ponto-analise', label: 'Análise', icon: ChartBarBig },
+      { id: 'ponto-fechamento', label: 'Fechamento', icon: ReceiptText },
       { id: 'ponto-equipe', label: 'Equipe', icon: UsersRound },
     ],
   },

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Clock, Coffee, LogOut, UserX, MapPin, Pencil, Plus, Download, KeyRound, Trash2, History, LocateFixed, AlertTriangle, Moon, Users, Timer, ChevronLeft, ChevronRight, FileCheck2, CalendarX2, TrendingUp, CalendarRange, Save } from 'lucide-react'
+import { Clock, Coffee, LogOut, UserX, MapPin, Pencil, Plus, Download, KeyRound, Trash2, History, LocateFixed, AlertTriangle, Moon, Users, Timer, ChevronLeft, ChevronRight, FileCheck2, CalendarX2, TrendingUp, CalendarRange, Save, PartyPopper } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { Modal, useToast, useConfirm, DateRangePicker } from '../components/ui.jsx'
 import { presetRange, dateBR } from '../lib/format.js'
-import { TIPOS, TIPO_LABEL, montarTurnos, totais, fmtHoras, hhmm, diaLocal, analisar, textoAlerta, JUSTIFICATIVAS, DIAS_SEMANA, DIAS_CURTOS, diaSemana } from '../lib/ponto.js'
+import { TIPOS, TIPO_LABEL, montarTurnos, totais, fmtHoras, hhmm, diaLocal, analisar, textoAlerta, JUSTIFICATIVAS, DIAS_SEMANA, DIAS_CURTOS, diaSemana, fechamento, horasDecimais } from '../lib/ponto.js'
 
 const PAGINA_PONTO = () => new URL('ponto.html', window.location.href.split('#')[0]).href
 const mapa = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`
@@ -45,6 +45,7 @@ export default function PontoPanel({ store, tab }) {
       {(tab === 'ponto-dias' || tab === 'ponto-hoje') && <Dias ctx={ctx} />}
       {tab === 'ponto-horas' && <Horas ctx={ctx} />}
       {tab === 'ponto-analise' && <Analise ctx={ctx} />}
+      {tab === 'ponto-fechamento' && <Fechamento ctx={ctx} />}
       {tab === 'ponto-equipe' && <Equipe ctx={ctx} />}
       {ficha && <Ficha ctx={ctx} fid={ficha} onClose={() => setFicha(null)} />}
       {justif && <Justificar ctx={ctx} alvo={justif} onClose={() => setJustif(null)} />}
@@ -446,6 +447,108 @@ async function exportarExcel(porPessoa, periodo) {
   const larguras = [{ width: 22 }, ...TIPOS.map(() => ({ width: 16 })), { width: 10 }, { width: 16 }, { width: 28 }]
   await writeExcelFile(folhas.map((data, i) => ({ sheet: nomes[i], data, columns: i === 0 ? [{ width: 26 }, { width: 9 }, { width: 10 }, { width: 14 }, { width: 16 }, { width: 12 }] : larguras })))
     .toFile(`ponto_${periodo.de || 'inicio'}_${periodo.ate || 'hoje'}.xlsx`)
+}
+
+// ---------------- Fechamento (contabilidade) ----------------
+const ultimoDia = (mes) => { const [y, m] = mes.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) }
+const nomeMes = (mes) => new Date(`${mes}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+function Fechamento({ ctx }) {
+  const { dados, turnos, periodo, setPeriodo, hoje, toast } = ctx
+  const [mes, setMes] = useState(() => (periodo.de || hoje).slice(0, 7))
+  const de = `${mes}-01`, ate = ultimoDia(mes)
+  useEffect(() => { if (periodo.de !== de || periodo.ate !== ate) setPeriodo({ de, ate }) }, [mes])
+  const res = fechamento({ turnos, funcionarios: dados.funcionarios, escala: dados.escala || [], feriados: dados.feriados || [], justificativas: dados.justificativas || [], de, ate, tolerancia: dados.config?.tolerancia_min ?? 10, hoje, faltasDesde: dados.config?.faltas_desde || null })
+  const linhas = dados.funcionarios.map((f) => ({ f, r: res[f.id] })).filter((x) => x.f.ativo || x.r.dias)
+  const tot = linhas.reduce((s, { r }) => ({ h: s.h + r.trabalhadoMin, n: s.n + r.noturnoReduzidoMin, e50: s.e50 + r.he50Min, e100: s.e100 + r.he100Min }), { h: 0, n: 0, e50: 0, e100: 0 })
+  const feriadosMes = (dados.feriados || []).filter((f) => f.dia >= de && f.dia <= ate)
+  const pend = linhas.reduce((s, x) => s + x.r.pendencias + x.r.abertos, 0)
+  const exportar = async () => {
+    try {
+      const { default: writeExcelFile } = await import('write-excel-file/browser')
+      const H = (v) => ({ value: v, fontWeight: 'bold', backgroundColor: '#212121', textColor: '#FFFFFF' })
+      const T = (v) => ({ value: v == null ? null : String(v) })
+      const num = (min) => ({ value: Math.round(min / 60 * 100) / 100, type: Number, format: '0.00' })
+      const data = [
+        [{ value: `Yankee Burger · Fechamento do ponto · ${nomeMes(mes)}`, fontWeight: 'bold' }],
+        [T(`Regra: HE 50% = excedente da jornada da escala (tolerância ${dados.config?.tolerancia_min ?? 10} min); HE 100% = horas em feriado (calendário de Recife) ou na folga; adicional noturno 22h–5h em horas reduzidas (52min30s).`)],
+        [],
+        [H('Funcionário'), H('Horas trabalhadas'), H('Adicional noturno (h)'), H('Hora extra 50% (h)'), H('Hora extra 100% (h)'), H('Faltas'), H('Dias trabalhados'), H('Feriados trabalhados'), H('Pendências')],
+        ...linhas.map(({ f, r }) => [T(f.nome), num(r.trabalhadoMin), num(r.noturnoReduzidoMin), num(r.he50Min), num(r.he100Min), { value: r.faltas, type: Number }, { value: r.dias, type: Number }, { value: r.feriadosTrabalhados, type: Number }, { value: r.pendencias + r.abertos, type: Number }]),
+        [],
+        [T('Feriados no mês'), T(feriadosMes.filter((x) => x.ativo).map((x) => `${dateBR(x.dia).slice(0, 5)} ${x.nome}`).join(' · ') || 'nenhum')],
+      ]
+      await writeExcelFile([{ sheet: 'Fechamento', data, columns: [{ width: 24 }, { width: 16 }, { width: 20 }, { width: 18 }, { width: 19 }, { width: 8 }, { width: 15 }, { width: 18 }, { width: 12 }] }]).toFile(`ponto_fechamento_${mes}.xlsx`)
+    } catch (e) { toast(`Não foi possível exportar: ${e.message}`, 'error') }
+  }
+  const H2 = ({ min }) => <><strong>{fmtHoras(min)}</strong><div className="muted" style={{ fontSize: 11.5 }}>{horasDecimais(min)} h</div></>
+  return (
+    <>
+      <div className="filters" style={{ padding: '0 0 12px' }}>
+        <label className="fin-date">Competência <input className="input" type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} style={{ width: 170 }} /></label>
+        <div className="grow" />
+        <button className="btn primary" onClick={exportar}><Download />Exportar Excel</button>
+      </div>
+      <div className="kpis">
+        <div className="card kpi"><small><Clock />Horas trabalhadas</small><div className="val">{fmtHoras(tot.h)}</div><div className="sub">{horasDecimais(tot.h)} h</div></div>
+        <div className="card kpi"><small><Moon />Adicional noturno</small><div className="val">{fmtHoras(tot.n)}</div><div className="sub">horas reduzidas (52min30s)</div></div>
+        <div className="card kpi"><small><TrendingUp />Hora extra 50%</small><div className="val">{fmtHoras(tot.e50)}</div><div className="sub">{horasDecimais(tot.e50)} h</div></div>
+        <div className="card kpi"><small><PartyPopper />Hora extra 100%</small><div className="val">{fmtHoras(tot.e100)}</div><div className="sub">feriados e folgas trabalhadas</div></div>
+      </div>
+      {pend > 0 && <div className="ponto-aviso" style={{ marginBottom: 12 }}>{pend} turno(s) com marcação faltando ou em andamento ficam fora da conta. Corrija na aba Horas antes de mandar para a contabilidade.</div>}
+      <div className="card">
+        <div className="card-head"><div><h3>Fechamento de {nomeMes(mes)}</h3><p>Valores para o portal da contabilidade. Em cada célula: horas:minutos e, embaixo, em horas decimais.</p></div></div>
+        <div className="table-wrap"><table className="data">
+          <thead><tr><th>Funcionário</th><th className="num">Horas trabalhadas</th><th className="num">Adicional noturno</th><th className="num">HE 50%</th><th className="num">HE 100%</th><th className="num">Faltas</th><th className="num hide-sm">Dias</th><th className="num hide-sm">Pendências</th></tr></thead>
+          <tbody>{linhas.map(({ f, r }) => (
+            <tr key={f.id} className="clickable" onClick={() => ctx.abrirFicha(f.id)}>
+              <td><strong>{f.nome}</strong>{r.feriadosTrabalhados ? <div className="muted" style={{ fontSize: 11.5 }}>{r.feriadosTrabalhados} feriado(s) trabalhado(s)</div> : null}{r.folgasTrabalhadas ? <div className="muted" style={{ fontSize: 11.5 }}>{r.folgasTrabalhadas} folga(s) trabalhada(s)</div> : null}</td>
+              <td className="num"><H2 min={r.trabalhadoMin} /></td><td className="num"><H2 min={r.noturnoReduzidoMin} /></td>
+              <td className="num"><H2 min={r.he50Min} /></td><td className="num"><H2 min={r.he100Min} /></td>
+              <td className="num">{Array.isArray(f.folgas) ? r.faltas : <span className="muted" title="Folgas não cadastradas">n/d</span>}</td>
+              <td className="num hide-sm">{r.dias}</td><td className="num hide-sm">{r.pendencias + r.abertos || '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+        <p className="hint" style={{ padding: '0 18px 16px', margin: 0 }}>Regra: HE 50% = o que passar da jornada da escala no dia, quando passar da tolerância de {dados.config?.tolerancia_min ?? 10} min (domingo é dia normal). HE 100% = todas as horas em feriado ativo ou no dia de folga da pessoa (só vale para quem tem folga cadastrada).</p>
+      </div>
+      <Feriados ctx={ctx} ano={mes.slice(0, 4)} />
+    </>
+  )
+}
+
+const TIPO_FERIADO = { nacional: 'Nacional', estadual: 'Estadual (PE)', municipal: 'Municipal (Recife)', facultativo: 'Ponto facultativo', outro: 'Outro' }
+function Feriados({ ctx, ano }) {
+  const { dados, carregar, toast } = ctx
+  const confirm = useConfirm()
+  const [novo, setNovo] = useState({ dia: '', nome: '', tipo: 'outro' })
+  const lista = (dados.feriados || []).filter((f) => f.dia.startsWith(ano))
+  const salvar = async (f) => { try { await api.pontoSalvarFeriado(f); await carregar() } catch (e) { toast(e.message, 'error') } }
+  const excluir = async (f) => { if (await confirm({ title: 'Excluir feriado', message: `Excluir ${f.nome} (${dateBR(f.dia)})?`, ok: 'Excluir', danger: true })) { try { await api.pontoExcluirFeriado(f.dia); await carregar() } catch (e) { toast(e.message, 'error') } } }
+  const incluir = async (e) => { e.preventDefault(); if (!novo.dia || !novo.nome.trim()) return; await salvar({ ...novo, nome: novo.nome.trim(), ativo: true }); setNovo({ dia: '', nome: '', tipo: 'outro' }) }
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <div className="card-head"><div><h3>Feriados de {ano} · Recife</h3><p>Marcado = conta como feriado (hora extra 100%). Pontos facultativos começam desmarcados; marque se a contabilidade disser que valem.</p></div></div>
+      <div className="table-wrap"><table className="data">
+        <thead><tr><th>Conta</th><th>Data</th><th>Feriado</th><th className="hide-sm">Tipo</th><th /></tr></thead>
+        <tbody>{lista.map((f) => (
+          <tr key={f.dia} className={f.ativo ? '' : 'ponto-vazio'}>
+            <td><input type="checkbox" checked={f.ativo} onChange={() => salvar({ ...f, ativo: !f.ativo })} aria-label={`Contar ${f.nome}`} /></td>
+            <td>{dateBR(f.dia).slice(0, 5)} <span className="muted">{DIAS_CURTOS[diaSemana(f.dia)]}</span></td>
+            <td>{f.nome}</td><td className="hide-sm muted">{TIPO_FERIADO[f.tipo]}</td>
+            <td className="num"><button className="btn sm ghost icon" onClick={() => excluir(f)} aria-label={`Excluir ${f.nome}`}><Trash2 /></button></td>
+          </tr>
+        ))}
+        {!lista.length && <tr><td colSpan={5} className="empty">Nenhum feriado cadastrado para {ano}.</td></tr>}</tbody>
+      </table></div>
+      <form className="filters fin-filters" onSubmit={incluir}>
+        <input className="input" type="date" value={novo.dia} onChange={(e) => setNovo({ ...novo, dia: e.target.value })} style={{ width: 160 }} required />
+        <input className="input" placeholder="Nome do feriado" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} style={{ width: 220 }} required />
+        <select className="select" value={novo.tipo} onChange={(e) => setNovo({ ...novo, tipo: e.target.value })} style={{ width: 170 }}>{Object.entries(TIPO_FERIADO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        <button className="btn"><Plus />Incluir feriado</button>
+      </form>
+    </div>
+  )
 }
 
 // ---------------- Equipe ----------------

@@ -101,3 +101,33 @@ test('faltas só contam a partir da data de início', () => {
   const r = analisar({ turnos: [], funcionarios: FUNC, escala: ESC, justificativas: [], de: '2026-12-13', ate: '2026-12-20', hoje: '2026-12-23', faltasDesde: '2026-12-20' })
   assert.equal(r.porPessoa[F].faltas, 1)   // só o dia 20
 })
+
+// ---------------- fechamento para a contabilidade ----------------
+import { fechamento } from './ponto.js'
+const FER = [{ dia: '2026-12-25', nome: 'Natal', ativo: true }, { dia: '2026-12-24', nome: 'Véspera', ativo: false }]
+const fech = (turnos, funcs = FUNC) => fechamento({ turnos, funcionarios: funcs, escala: ESC, feriados: FER, justificativas: [], de: '2026-12-01', ate: '2026-12-31', tolerancia: 10, hoje: '2026-12-30' })[F]
+
+test('fechamento: dia normal com 25 min a mais vira HE 50%', () => {
+  const r = fech(turno('2026-12-17', '14:30', '16:00', '17:00', '23:55'))   // qui: 8h25
+  assert.equal(r.trabalhadoMin, 505); assert.equal(r.he50Min, 25); assert.equal(r.he100Min, 0)
+})
+
+test('fechamento: excedente dentro da tolerância não conta', () => {
+  assert.equal(fech(turno('2026-12-17', '14:30', '16:00', '17:00', '23:38')).he50Min, 0)
+})
+
+test('fechamento: feriado ativo → todas as horas em HE 100%; feriado desativado é dia normal', () => {
+  const r = fech(turno('2026-12-25', '15:30', '19:00', '20:00', '00:30', '2026-12-26'))   // sex, Natal
+  assert.equal(r.he100Min, 480); assert.equal(r.he50Min, 0); assert.equal(r.feriadosTrabalhados, 1)
+  assert.equal(fech(turno('2026-12-24', '14:30', '16:00', '17:00', '23:30')).he100Min, 0)
+})
+
+test('fechamento: trabalho no dia de folga → HE 100%', () => {
+  const r = fech(turno('2026-12-21', '14:30', '16:00', '17:00', '23:30'))   // segunda = folga da Rose
+  assert.equal(r.he100Min, 480); assert.equal(r.folgasTrabalhadas, 1)
+})
+
+test('fechamento: domingo é dia normal; noturno somado', () => {
+  const r = fech(turno('2026-12-20', '14:30', '16:00', '17:00', '23:30'))   // domingo
+  assert.equal(r.he100Min, 0); assert.equal(r.he50Min, 0); assert.equal(r.noturnoMin, 90)
+})

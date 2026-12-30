@@ -299,15 +299,16 @@ function supabaseApi() {
         const page = ok(await sb.from('ponto_marcacoes').select('*').gte('turno_dia', de).lte('turno_dia', ate).order('ts').range(from, from + 999))
         marcacoes.push(...page); if (page.length < 1000) break
       }
-      const [funcionarios, ajustes, comPin, config, escala, justificativas] = await Promise.all([
+      const [funcionarios, ajustes, comPin, config, escala, justificativas, feriados] = await Promise.all([
         sb.from('ponto_funcionarios').select('*').order('ordem').order('nome').then(ok),
         sb.from('ponto_ajustes').select('*').gte('em', `${de}T00:00:00-03:00`).order('em', { ascending: false }).then(ok),
         sb.rpc('ponto_com_pin').then(ok),
         sb.from('ponto_config').select('*').maybeSingle().then(ok),
         sb.from('ponto_escala').select('*').order('dia_semana').then(ok),
         sb.from('ponto_justificativas').select('*').gte('dia', de).lte('dia', ate).then(ok),
+        sb.from('ponto_feriados').select('*').order('dia').then(ok),
       ])
-      return { funcionarios, marcacoes, ajustes, comPin: new Set(comPin), config, escala, justificativas }
+      return { funcionarios, marcacoes, ajustes, comPin: new Set(comPin), config, escala, justificativas, feriados }
     },
     async pontoJustificar({ funcionario_id, dia, tipo, obs }) {
       const { data: { user } } = await sb.auth.getUser()
@@ -317,6 +318,8 @@ function supabaseApi() {
     async pontoSalvarEscala(linhas) { ok(await sb.from('ponto_escala').upsert(linhas)) },
     async pontoSalvarConfig(patch) { ok(await sb.from('ponto_config').update(patch).eq('id', 1)) },
     async pontoSalvarFolgas(id, folgas) { ok(await sb.from('ponto_funcionarios').update({ folgas }).eq('id', id)) },
+    async pontoSalvarFeriado(f) { ok(await sb.from('ponto_feriados').upsert(f)) },
+    async pontoExcluirFeriado(dia) { ok(await sb.from('ponto_feriados').delete().eq('dia', dia)) },
     async pontoAjustar({ id = null, funcionario_id, tipo, ts, motivo }) { return ok(await sb.rpc('ponto_ajustar', { p_id: id, p_func: funcionario_id, p_tipo: tipo, p_ts: ts, p_motivo: motivo })) },
     async pontoExcluir(id, motivo) { ok(await sb.rpc('ponto_excluir', { p_id: id, p_motivo: motivo })) },
     async pontoSalvarFuncionario({ id, nome, ativo = true, ordem = 0 }) {
@@ -586,7 +589,7 @@ function demoApi() {
     // ----- Ponto (demonstração, só na memória) -----
     async pontoLoad({ de, ate }) {
       const pd = pontoDemo()
-      return { ...clone({ funcionarios: pd.funcionarios, ajustes: pd.ajustes, config: pd.config, escala: pd.escala }), marcacoes: clone(pd.marcacoes.filter((m) => m.turno_dia >= de && m.turno_dia <= ate)), comPin: new Set(pd.comPin), justificativas: clone(pd.justificativas.filter((j) => j.dia >= de && j.dia <= ate)) }
+      return { ...clone({ funcionarios: pd.funcionarios, ajustes: pd.ajustes, config: pd.config, escala: pd.escala, feriados: pd.feriados }), marcacoes: clone(pd.marcacoes.filter((m) => m.turno_dia >= de && m.turno_dia <= ate)), comPin: new Set(pd.comPin), justificativas: clone(pd.justificativas.filter((j) => j.dia >= de && j.dia <= ate)) }
     },
     async pontoJustificar({ funcionario_id, dia, tipo, obs }) {
       const pd = pontoDemo(); const j = pd.justificativas.find((x) => x.funcionario_id === funcionario_id && x.dia === dia)
@@ -596,6 +599,8 @@ function demoApi() {
     async pontoSalvarEscala(linhas) { const pd = pontoDemo(); for (const l of linhas) Object.assign(pd.escala.find((e) => e.dia_semana === l.dia_semana), l) },
     async pontoSalvarConfig(patch) { Object.assign(pontoDemo().config, patch) },
     async pontoSalvarFolgas(id, folgas) { pontoDemo().funcionarios.find((f) => f.id === id).folgas = folgas },
+    async pontoSalvarFeriado(f) { const pd = pontoDemo(); const x = pd.feriados.find((y) => y.dia === f.dia); if (x) Object.assign(x, f); else { pd.feriados.push(f); pd.feriados.sort((a, b) => (a.dia < b.dia ? -1 : 1)) } },
+    async pontoExcluirFeriado(dia) { const pd = pontoDemo(); pd.feriados = pd.feriados.filter((f) => f.dia !== dia) },
     async pontoAjustar({ id, funcionario_id, tipo, ts, motivo }) {
       if (!String(motivo || '').trim()) throw new Error('Informe o motivo da alteração.')
       const pd = pontoDemo(); const iso = new Date(ts).toISOString()
@@ -655,7 +660,9 @@ function pontoDemo() {
       })
     }
   }
-  _pontoDemo = { funcionarios, marcacoes, escala, justificativas: [], ajustes: [], comPin: new Set(['pf1', 'pf2']), config: { id: 1, loja_lat: -23.5, loja_lng: -46.6, raio_m: 150, tolerancia_min: 10, faltas_desde: new Date(Date.now() - 3 * 3600e3 - 10 * 864e5).toISOString().slice(0, 10) } }
+  const feriados = [['2026-11-20', 'Consciência Negra', 'nacional', true], ['2026-12-08', 'Nossa Senhora da Conceição', 'municipal', true], ['2026-12-24', 'Véspera de Natal', 'facultativo', false], ['2026-12-25', 'Natal', 'nacional', true], ['2027-01-01', 'Confraternização Universal', 'nacional', true], ['2027-02-08', 'Carnaval', 'facultativo', false], ['2027-03-06', 'Data Magna de Pernambuco', 'estadual', true]]
+    .map(([dia, nome, tipo, ativo]) => ({ dia, nome, tipo, ativo }))
+  _pontoDemo = { funcionarios, marcacoes, escala, feriados, justificativas: [], ajustes: [], comPin: new Set(['pf1', 'pf2']), config: { id: 1, loja_lat: -23.5, loja_lng: -46.6, raio_m: 150, tolerancia_min: 10, faltas_desde: new Date(Date.now() - 3 * 3600e3 - 10 * 864e5).toISOString().slice(0, 10) } }
   return _pontoDemo
 }
 
